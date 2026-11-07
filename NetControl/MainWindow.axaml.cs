@@ -1,7 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Interactivity;
 using Avalonia.Media;
+using Avalonia.Platform;
 using Avalonia.Threading;
 using SharpPcap.LibPcap;
 using System;
@@ -19,6 +21,11 @@ namespace NetControl
         private CArp _engine;
         private IDeviceIdentifierService _identifierService;
         public ObservableCollection<PC> DetectedPCs { get; set; }
+
+        // Per-device persisted preferences (custom name, caps, Limit/Block), keyed by MAC.
+        private readonly DeviceSettingsStore _settingsStore = DeviceSettingsStore.CreateDefault();
+        private readonly HashSet<PC> _settingsApplied = new();
+        private bool _applyingSettings;
 
         // ── Dashboard Metrics Properties ──
 
@@ -120,10 +127,87 @@ namespace NetControl
             catch { }
 
             LoadInterfaces();
+            SetupTrayIcon();
 
             if (IsElevationWarningVisible)
             {
                 SetStatus("Warning: Superuser privileges or CAP_NET_RAW required.", "warning");
+            }
+        }
+
+        // ── System tray / run in background ──
+
+        private TrayIcon _trayIcon;
+
+        private void SetupTrayIcon()
+        {
+            try
+            {
+                WindowIcon icon = null;
+                try
+                {
+                    using var stream = AssetLoader.Open(new Uri("avares://NetControl/Assets/app_icon.ico"));
+                    icon = new WindowIcon(stream);
+                }
+                catch { /* tray still works without a custom icon on some platforms */ }
+
+                var menu = new NativeMenu();
+
+                var showItem = new NativeMenuItem("Show NetControl");
+                showItem.Click += (s, e) => RestoreFromTray();
+                menu.Items.Add(showItem);
+
+                var quitItem = new NativeMenuItem("Quit");
+                quitItem.Click += (s, e) => QuitApplication();
+                menu.Items.Add(quitItem);
+
+                _trayIcon = new TrayIcon
+                {
+                    Icon = icon,
+                    ToolTipText = "NetControl — running in background",
+                    IsVisible = true,
+                    Menu = menu
+                };
+                _trayIcon.Clicked += (s, e) => RestoreFromTray();
+
+                TrayIcon.SetIcons(Application.Current, new TrayIcons { _trayIcon });
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[TRAY] Failed to initialize tray icon: {ex.Message}");
+            }
+        }
+
+        protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+        {
+            base.OnPropertyChanged(change);
+
+            // Minimizing hides the window to the tray while the engine keeps running.
+            if (change.Property == WindowStateProperty && WindowState == WindowState.Minimized)
+            {
+                Hide();
+            }
+        }
+
+        private void RestoreFromTray()
+        {
+            Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                Show();
+                WindowState = WindowState.Normal;
+                Activate();
+            });
+        }
+
+        private void QuitApplication()
+        {
+            if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            {
+                desktop.Shutdown();
+            }
+            else
+            {
+                Environment.Exit(0);
             }
         }
 
@@ -139,6 +223,7 @@ namespace NetControl
                 foreach (PC pc in e.NewItems)
                 {
                     pc.PropertyChanged += OnPcPropertyChanged;
+                    ApplySavedSettings(pc);
                     if (pc.IsGateway && pc.Ip != null)
                     {
                         GatewayIpDisplay = pc.Ip.ToString();
@@ -159,11 +244,99 @@ namespace NetControl
 
         private void OnPcPropertyChanged(object sender, PropertyChangedEventArgs e)
         {
+            var pc = sender as PC;
+
+            // A device's MAC can arrive after it is first added; apply saved settings then.
+            if (e.PropertyName == nameof(PC.Mac))
+            {
+                ApplySavedSettings(pc);
+            }
+
             if (e.PropertyName == nameof(PC.Redirect) ||
                 e.PropertyName == nameof(PC.Block) ||
                 e.PropertyName == nameof(PC.IsGateway))
             {
                 RecalculateDashboardMetrics();
+            }
+
+            // Caps and Limit/Block save immediately; the custom name saves on commit
+            // (see the rename handlers) to avoid a disk write on every keystroke.
+            if (e.PropertyName == nameof(PC.DownloadLimitKb) ||
+                e.PropertyName == nameof(PC.UploadLimitKb) ||
+                e.PropertyName == nameof(PC.Redirect) ||
+                e.PropertyName == nameof(PC.Block))
+            {
+                SaveDeviceSetting(pc);
+            }
+        }
+
+        /// <summary>Applies any stored preferences for a device the first time its MAC is known.</summary>
+        private void ApplySavedSettings(PC pc)
+        {
+            if (pc == null || pc.Mac == null) return;
+            if (!_settingsApplied.Add(pc)) return; // already applied for this instance
+
+            string key = DeviceSettingsStore.NormalizeMac(pc.Mac);
+            if (key == null || !_settingsStore.TryGet(key, out DeviceSetting s)) return;
+
+            _applyingSettings = true;
+            try
+            {
+                pc.CustomName = s.CustomName;
+                pc.DownloadLimitKb = s.DownloadLimitKb;
+                pc.UploadLimitKb = s.UploadLimitKb;
+                if (pc.CanControl)
+                {
+                    pc.Redirect = s.Redirect;
+                    pc.Block = s.Block;
+                }
+            }
+            finally
+            {
+                _applyingSettings = false;
+            }
+        }
+
+        /// <summary>Persists the current preferences for a device, keyed by its MAC.</summary>
+        private void SaveDeviceSetting(PC pc)
+        {
+            if (_applyingSettings || pc?.Mac == null) return;
+            string key = DeviceSettingsStore.NormalizeMac(pc.Mac);
+            if (key == null) return;
+
+            _settingsStore.Set(key, new DeviceSetting
+            {
+                CustomName = pc.CustomName,
+                DownloadLimitKb = pc.DownloadLimitKb,
+                UploadLimitKb = pc.UploadLimitKb,
+                Redirect = pc.Redirect,
+                Block = pc.Block
+            });
+            _settingsStore.Save();
+        }
+
+        // ── Inline device rename ──
+
+        public void OnRenameClick(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Control)?.DataContext is PC pc) pc.IsEditingName = true;
+        }
+
+        public void OnRenameKeyDown(object sender, Avalonia.Input.KeyEventArgs e)
+        {
+            if (e.Key == Avalonia.Input.Key.Enter && (sender as Control)?.DataContext is PC pc)
+            {
+                pc.IsEditingName = false;
+                SaveDeviceSetting(pc);
+            }
+        }
+
+        public void OnRenameLostFocus(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Control)?.DataContext is PC pc)
+            {
+                pc.IsEditingName = false;
+                SaveDeviceSetting(pc);
             }
         }
 
@@ -501,6 +674,13 @@ namespace NetControl
                 _identifierService = null;
                 _engine?.Dispose();
                 _engine = null;
+
+                if (_trayIcon != null)
+                {
+                    _trayIcon.IsVisible = false;
+                    _trayIcon.Dispose();
+                    _trayIcon = null;
+                }
             }
             catch { }
         }

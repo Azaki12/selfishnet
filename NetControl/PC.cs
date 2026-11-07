@@ -50,6 +50,46 @@ namespace NetControl
 
         public string Name { get; set; } = "Unknown";
 
+        // ── User-defined local name (persisted per MAC) ──
+
+        private string _customName;
+        /// <summary>User-assigned name that overrides the auto-detected label. Persisted per MAC.</summary>
+        public string CustomName
+        {
+            get => _customName;
+            set
+            {
+                string trimmed = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
+                if (_customName != trimmed)
+                {
+                    _customName = trimmed;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(HasCustomName));
+                    OnPropertyChanged(nameof(DeviceLabel));
+                }
+            }
+        }
+
+        public bool HasCustomName => !string.IsNullOrWhiteSpace(_customName);
+
+        private bool _isEditingName;
+        /// <summary>UI-only flag: true while the inline rename text box is shown (not persisted).</summary>
+        public bool IsEditingName
+        {
+            get => _isEditingName;
+            set
+            {
+                if (_isEditingName != value)
+                {
+                    _isEditingName = value;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(IsNotEditingName));
+                }
+            }
+        }
+
+        public bool IsNotEditingName => !_isEditingName;
+
         // ── Device identification ──
 
         private string _vendor;
@@ -83,6 +123,12 @@ namespace NetControl
         {
             get
             {
+                // A user-assigned name always wins over auto-detection.
+                if (!string.IsNullOrWhiteSpace(_customName))
+                {
+                    return TruncateWithEllipsis(_customName.Trim(), 55);
+                }
+
                 if (IsLocalPc)
                 {
                     string localHostName = !string.IsNullOrEmpty(_hostname) &&
