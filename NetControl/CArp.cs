@@ -349,17 +349,25 @@ namespace NetControl
                                   $"Broadcast: {new IPAddress(broadcastAddr)} " +
                                   $"Hosts to scan: {maxHosts}/{totalHosts}");
 
-                for (uint offset = 1; offset <= maxHosts && _isDiscovering; offset++)
+                // Two sweep rounds: a single ARP probe is easily missed (Wi-Fi power
+                // save, collisions), so probe each host twice, spaced by a full sweep.
+                // The passive ARP listener keeps discovering devices as they talk, too.
+                for (int round = 0; round < 2 && _isDiscovering; round++)
                 {
-                    uint targetUint = networkUint + offset;
-                    byte[] targetBytes = UintToBytes(targetUint);
+                    for (uint offset = 1; offset <= maxHosts && _isDiscovering; offset++)
+                    {
+                        uint targetUint = networkUint + offset;
+                        byte[] targetBytes = UintToBytes(targetUint);
 
-                    if (Tools.AreValuesEqual(targetBytes, LocalIp)) continue;
-                    if (RouterIp != null && Tools.AreValuesEqual(targetBytes, RouterIp)) continue;
+                        if (Tools.AreValuesEqual(targetBytes, LocalIp)) continue;
+                        if (RouterIp != null && Tools.AreValuesEqual(targetBytes, RouterIp)) continue;
 
-                    IPAddress target = new IPAddress(targetBytes);
-                    SendArpRequest(target);
-                    Thread.Sleep(5);
+                        IPAddress target = new IPAddress(targetBytes);
+                        SendArpRequest(target);
+                        Thread.Sleep(5);
+                    }
+
+                    if (round == 0 && _isDiscovering) Thread.Sleep(400);
                 }
             }
             catch (Exception ex)
@@ -692,7 +700,7 @@ namespace NetControl
                     }
 
                     // Reset accumulators for this cycle and build fast O(1) integer IP map
-                    var ipToPc = new Dictionary<uint, PC>();
+                    var ipToEntry = new Dictionary<uint, (PC pc, byte[] mac)>();
                     foreach (PC pc in snapshot)
                     {
                         pc.ResetByteAccumulators();
@@ -702,7 +710,7 @@ namespace NetControl
                             if (ipBytes.Length == 4)
                             {
                                 uint key = (uint)((ipBytes[0] << 24) | (ipBytes[1] << 16) | (ipBytes[2] << 8) | ipBytes[3]);
-                                ipToPc[key] = pc;
+                                ipToEntry[key] = (pc, pc.Mac?.GetAddressBytes());
                             }
                         }
                     }
@@ -726,16 +734,22 @@ namespace NetControl
 
                         int packetSize = raw.Length;
 
-                        // Fast O(1) matching by integer IP
-                        // srcIp matches -> device sent this packet (Egress / Upload)
-                        if (ipToPc.TryGetValue(srcIpUint, out var srcPc))
+                        // Count a device's traffic only on the copy actually addressed
+                        // to/from that device's own MAC. This avoids double-counting
+                        // relayed frames (which cross our adapter twice — once arriving
+                        // at our MAC, once re-injected toward the device) and excludes
+                        // packets the shaper dropped, so the figures reflect real goodput.
+                        // srcIp + srcMac match -> device sent this packet (Egress / Upload)
+                        if (ipToEntry.TryGetValue(srcIpUint, out var srcEntry) &&
+                            MacMatches(raw, 6, srcEntry.mac))
                         {
-                            srcPc.AddBytesSent(packetSize);
+                            srcEntry.pc.AddBytesSent(packetSize);
                         }
-                        // dstIp matches -> device received this packet (Ingress / Download)
-                        if (ipToPc.TryGetValue(dstIpUint, out var dstPc))
+                        // dstIp + dstMac match -> device received this packet (Ingress / Download)
+                        if (ipToEntry.TryGetValue(dstIpUint, out var dstEntry) &&
+                            MacMatches(raw, 0, dstEntry.mac))
                         {
-                            dstPc.AddBytesReceived(packetSize);
+                            dstEntry.pc.AddBytesReceived(packetSize);
                         }
                     }
 
@@ -794,6 +808,17 @@ namespace NetControl
         }
 
         private static string FormatSpeed(double kbs) => PC.FormatSpeed(kbs);
+
+        /// <summary>Returns true if the 6 bytes at <paramref name="offset"/> equal the given MAC.</summary>
+        private static bool MacMatches(byte[] frame, int offset, byte[] mac)
+        {
+            if (mac == null || mac.Length != 6 || frame == null || frame.Length < offset + 6) return false;
+            for (int i = 0; i < 6; i++)
+            {
+                if (frame[offset + i] != mac[i]) return false;
+            }
+            return true;
+        }
 
         // ──────────────────────────────────────────────
         //  ARP Packet Construction
