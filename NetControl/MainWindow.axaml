@@ -3,8 +3,8 @@
         x:Class="NetControl.MainWindow"
         Title="NetControl - Network Traffic Management"
         Icon="/Assets/app_icon.ico"
-        Width="980" Height="620"
-        MinWidth="860" MinHeight="540"
+        Width="1100" Height="660"
+        MinWidth="940" MinHeight="560"
         Background="{StaticResource AppBackgroundBrush}">
 
     <Grid RowDefinitions="Auto, Auto, Auto, *, Auto" Margin="16">
@@ -54,7 +54,7 @@
                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                     </Border>
                     <TextBlock Grid.Column="1"
-                               Text="Notice: NetControl is intended exclusively for authorized network diagnostics, lab security evaluations, and educational research. Unauthorized ARP redirection is strictly prohibited on non-owned infrastructure."
+                               Text="Notice: NetControl is intended exclusively for authorized network diagnostics, lab security evaluations, and educational research. Unauthorized ARP redirection is strictly prohibited on networks you do not own."
                                FontSize="11.5"
                                Foreground="{StaticResource TextSecondaryBrush}"
                                VerticalAlignment="Center"
@@ -89,14 +89,14 @@
 
                 <!-- Interface Selector & Action Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="Interfaz:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <TextBlock Text="Interface:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"/>
                     <ComboBox Name="NetInterfacesBox" Width="210" Height="34" FontSize="12.5" VerticalAlignment="Center"/>
                 </StackPanel>
 
                 <Button Grid.Column="3" Name="BtnScan" Classes="primary" Click="OnScanClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="White" VerticalAlignment="Center"/>
-                        <TextBlock Text="Escanear Red" VerticalAlignment="Center"/>
+                        <TextBlock Text="Scan Network" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
@@ -109,90 +109,62 @@
             </Grid>
         </Border>
 
-        <!-- ── Real-Time KPI Dashboard Summary Cards ── -->
-        <Grid Grid.Row="2" ColumnDefinitions="*, *, *, *" Margin="0,0,0,12">
-            <!-- Card 1: Total Devices -->
-            <Border Grid.Column="0" Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
-                    CornerRadius="8" Padding="14,10" Margin="0,0,6,0">
-                <Grid ColumnDefinitions="*, Auto">
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="TOTAL DISPOSITIVOS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"/>
-                        <TextBlock Name="KpiTotalDevices" Text="{Binding TotalDevicesCount}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}"/>
-                    </StackPanel>
-                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="6" Background="{StaticResource AccentCyanBgBrush}" VerticalAlignment="Center">
-                        <PathIcon Data="{StaticResource IconMonitor}" Width="15" Height="15" Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </Grid>
-            </Border>
+        <!-- ── Compact Summary Strip ── -->
+        <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}"
+                BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
+                CornerRadius="8" Padding="16,10" Margin="0,0,0,12">
+            <StackPanel Orientation="Horizontal" Spacing="22" VerticalAlignment="Center">
+                <!-- Devices -->
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconMonitor}" Width="14" Height="14" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding TotalDevicesCount}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource TextPrimaryBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Devices" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
 
-            <!-- Card 2: Intercepted (Spoofed) -->
-            <Border Grid.Column="1" Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
-                    CornerRadius="8" Padding="14,10" Margin="3,0,3,0">
-                <Grid ColumnDefinitions="*, Auto">
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="INTERCEPTADOS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"/>
-                        <TextBlock Name="KpiSpoofed" Text="{Binding SpoofedCount}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}"/>
-                    </StackPanel>
-                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="6" Background="{StaticResource AccentCyanBgBrush}" VerticalAlignment="Center">
-                        <PathIcon Data="{StaticResource IconZap}" Width="15" Height="15" Foreground="{StaticResource AccentCyanBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </Grid>
-            </Border>
+                <Rectangle Width="1" Height="18" Fill="{StaticResource BorderDefaultBrush}" VerticalAlignment="Center"/>
 
-            <!-- Card 3: Blocked -->
-            <Border Grid.Column="2" Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
-                    CornerRadius="8" Padding="14,10" Margin="3,0,3,0">
-                <Grid ColumnDefinitions="*, Auto">
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="BLOQUEADOS" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"/>
-                        <TextBlock Name="KpiBlocked" Text="{Binding BlockedCount}" FontSize="20" FontWeight="Bold" Foreground="{StaticResource AccentDangerBrush}"/>
-                    </StackPanel>
-                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="6" Background="{StaticResource AccentDangerBgBrush}" VerticalAlignment="Center">
-                        <PathIcon Data="{StaticResource IconBan}" Width="15" Height="15" Foreground="{StaticResource AccentDangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </Grid>
-            </Border>
+                <!-- Limited -->
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconZap}" Width="14" Height="14" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding SpoofedCount}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Limited" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
 
-            <!-- Card 4: Gateway Router -->
-            <Border Grid.Column="3" Background="{StaticResource CardBackgroundBrush}"
-                    BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
-                    CornerRadius="8" Padding="14,10" Margin="6,0,0,0">
-                <Grid ColumnDefinitions="*, Auto">
-                    <StackPanel Grid.Column="0" Spacing="2">
-                        <TextBlock Text="PUERTA DE ENLACE" FontSize="10.5" FontWeight="Bold" Foreground="{StaticResource TextMutedBrush}"/>
-                        <TextBlock Name="KpiGateway" Text="{Binding GatewayIpDisplay}" FontFamily="{StaticResource MonospaceFontFamily}" FontSize="13.5" FontWeight="Bold" Foreground="{StaticResource AccentWarningBrush}" VerticalAlignment="Center"/>
-                    </StackPanel>
-                    <Border Grid.Column="1" Width="32" Height="32" CornerRadius="6" Background="{StaticResource AccentWarningBgBrush}" VerticalAlignment="Center">
-                        <PathIcon Data="{StaticResource IconWifi}" Width="15" Height="15" Foreground="{StaticResource AccentWarningBrush}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                    </Border>
-                </Grid>
-            </Border>
-        </Grid>
+                <Rectangle Width="1" Height="18" Fill="{StaticResource BorderDefaultBrush}" VerticalAlignment="Center"/>
 
-        <!-- ── Elevated Device Data Table ── -->
+                <!-- Blocked -->
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconBan}" Width="14" Height="14" Foreground="{StaticResource AccentDangerBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding BlockedCount}" FontSize="14" FontWeight="Bold" Foreground="{StaticResource AccentDangerBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Blocked" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+
+                <Rectangle Width="1" Height="18" Fill="{StaticResource BorderDefaultBrush}" VerticalAlignment="Center"/>
+
+                <!-- Gateway -->
+                <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                    <PathIcon Data="{StaticResource IconWifi}" Width="14" Height="14" Foreground="{StaticResource AccentWarningBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="Gateway" FontSize="12" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                    <TextBlock Text="{Binding GatewayIpDisplay}" FontFamily="{StaticResource MonospaceFontFamily}" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource AccentWarningBrush}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
+
+        <!-- ── Device Table ── -->
         <Border Grid.Row="3" BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
                 Background="{StaticResource CardBackgroundBrush}" CornerRadius="8" ClipToBounds="True">
             <Grid RowDefinitions="Auto, Auto, *">
 
                 <!-- Table Column Headers -->
-                <Grid Grid.Row="0" ColumnDefinitions="1.1*, 1.3*, 2.0*, 1.0*, 1.0*, 0.9*, 0.5*, 0.5*"
+                <Grid Grid.Row="0" ColumnDefinitions="2.4*, 1.3*, 1.3*, 1.0*"
                       Background="{StaticResource HeaderBackgroundBrush}" Height="36">
-                    <TextBlock Text="IP Address" Grid.Column="0" VerticalAlignment="Center" Margin="14,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"/>
-                    <TextBlock Text="MAC Address" Grid.Column="1" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"/>
-                    <TextBlock Text="Device Identification" Grid.Column="2" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"/>
-                    <TextBlock Text="Download Speed" Grid.Column="3" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Monitored ingress transfer rate (Download)"/>
-                    <TextBlock Text="Upload Speed" Grid.Column="4" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Monitored egress transfer rate (Upload)"/>
-                    <TextBlock Text="Cap (KB/s)" Grid.Column="5" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Allowed bandwidth limit in KB/s (0 = Unlimited). Enabled when Spoof is checked."/>
-                    <TextBlock Text="Spoof" Grid.Column="6" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Enable ARP redirection (MITM)"/>
-                    <TextBlock Text="Block" Grid.Column="7" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Drop all network traffic"/>
+                    <TextBlock Text="Device" Grid.Column="0" VerticalAlignment="Center" Margin="14,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"/>
+                    <TextBlock Text="Download" Grid.Column="1" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                               ToolTip.Tip="Live download speed and the download cap (KB/s, 0 = unlimited)"/>
+                    <TextBlock Text="Upload" Grid.Column="2" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                               ToolTip.Tip="Live upload speed and the upload cap (KB/s, 0 = unlimited)"/>
+                    <TextBlock Text="Control" Grid.Column="3" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                               ToolTip.Tip="Limit = redirect &amp; throttle (MITM); Block = cut all traffic"/>
                 </Grid>
 
                 <Rectangle Grid.Row="1" Fill="{StaticResource BorderDefaultBrush}" Height="1"/>
@@ -212,11 +184,11 @@
                                       Foreground="{StaticResource AccentPrimaryBrush}"
                                       HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Border>
-                        <TextBlock Text="No hay dispositivos detectados"
+                        <TextBlock Text="No devices detected"
                                    FontSize="15" FontWeight="SemiBold"
                                    Foreground="{StaticResource TextPrimaryBrush}"
                                    HorizontalAlignment="Center"/>
-                        <TextBlock Text="Selecciona una interfaz de red arriba y haz clic en 'Escanear Red' para comenzar el descubrimiento ARP."
+                        <TextBlock Text="Select a network interface above and click 'Scan Network' to begin ARP discovery."
                                    FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
                                    HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440"/>
                     </StackPanel>
@@ -226,93 +198,109 @@
                              IsVisible="{Binding HasDevices}">
                     <ListBox.ItemTemplate>
                         <DataTemplate>
-                            <Border BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,3">
-                                <Grid ColumnDefinitions="1.1*, 1.3*, 2.0*, 1.0*, 1.0*, 0.9*, 0.5*, 0.5*" MinHeight="36">
+                            <Border BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1" Padding="0,6">
+                                <Grid ColumnDefinitions="2.4*, 1.3*, 1.3*, 1.0*" MinHeight="46">
 
-                                    <!-- IP Address -->
-                                    <TextBlock Grid.Column="0" Text="{Binding IpDisplay}"
-                                               FontFamily="{StaticResource MonospaceFontFamily}"
-                                               FontSize="12.5" FontWeight="SemiBold"
-                                               Foreground="{StaticResource TextPrimaryBrush}"
-                                               VerticalAlignment="Center" Margin="14,0,4,0"/>
-
-                                    <!-- MAC Address (Clean, dedicated column) -->
-                                    <TextBlock Grid.Column="1" Text="{Binding MacFormatted}"
-                                               FontFamily="{StaticResource MonospaceFontFamily}"
-                                               FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
-                                               VerticalAlignment="Center" Margin="8,0,4,0"/>
-
-                                    <!-- Device Identification & Role Badges -->
-                                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center" Margin="8,0,4,0">
-                                        <!-- Gateway Badge -->
-                                        <Border IsVisible="{Binding IsGateway}" Background="{StaticResource AccentWarningBgBrush}"
-                                                BorderBrush="{StaticResource AccentWarningBrush}" BorderThickness="1"
-                                                CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
-                                            <TextBlock Text="GATEWAY" FontSize="9" FontWeight="Bold"
-                                                       Foreground="{StaticResource AccentWarningBrush}"/>
-                                        </Border>
-
-                                        <!-- Local Host (You) Badge -->
-                                        <Border IsVisible="{Binding IsLocalPc}" Background="{StaticResource AccentCyanBgBrush}"
-                                                BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1"
-                                                CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
-                                            <TextBlock Text="YOU" FontSize="9" FontWeight="Bold"
-                                                       Foreground="{StaticResource AccentCyanBrush}"/>
-                                        </Border>
-
-                                        <!-- Device Label (with character ellipsis protection) -->
-                                        <TextBlock Text="{Binding DeviceLabel}"
-                                                   FontSize="12.5" Foreground="{StaticResource TextPrimaryBrush}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"
-                                                   ToolTip.Tip="{Binding DeviceLabel}"/>
+                                    <!-- Device: identity + addresses -->
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="3" Margin="14,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <!-- Gateway Badge -->
+                                            <Border IsVisible="{Binding IsGateway}" Background="{StaticResource AccentWarningBgBrush}"
+                                                    BorderBrush="{StaticResource AccentWarningBrush}" BorderThickness="1"
+                                                    CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="GATEWAY" FontSize="9" FontWeight="Bold"
+                                                           Foreground="{StaticResource AccentWarningBrush}"/>
+                                            </Border>
+                                            <!-- Local Host (You) Badge -->
+                                            <Border IsVisible="{Binding IsLocalPc}" Background="{StaticResource AccentCyanBgBrush}"
+                                                    BorderBrush="{StaticResource AccentCyanBrush}" BorderThickness="1"
+                                                    CornerRadius="4" Padding="5,1" VerticalAlignment="Center">
+                                                <TextBlock Text="YOU" FontSize="9" FontWeight="Bold"
+                                                           Foreground="{StaticResource AccentCyanBrush}"/>
+                                            </Border>
+                                            <TextBlock Text="{Binding DeviceLabel}"
+                                                       FontSize="12.5" FontWeight="SemiBold"
+                                                       Foreground="{StaticResource TextPrimaryBrush}"
+                                                       TextTrimming="CharacterEllipsis"
+                                                       VerticalAlignment="Center"
+                                                       ToolTip.Tip="{Binding DeviceLabel}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="6">
+                                            <TextBlock Text="{Binding IpDisplay}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="11.5"
+                                                       Foreground="{StaticResource TextSecondaryBrush}"
+                                                       VerticalAlignment="Center"/>
+                                            <TextBlock Text="·" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding MacFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
                                     </StackPanel>
 
-                                    <!-- Download Speed (Emerald if active, Muted if idle) -->
-                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0,4,0">
-                                        <TextBlock Text="↓" FontSize="11" Foreground="{Binding DownloadTrafficBrushHex}" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding DownloadSpeedFormatted}"
-                                                   FontFamily="{StaticResource MonospaceFontFamily}"
-                                                   FontSize="11.5" Foreground="{Binding DownloadTrafficBrushHex}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"/>
+                                    <!-- Download: live speed + cap -->
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4" Margin="8,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="↓" FontSize="11" Foreground="{Binding DownloadTrafficBrushHex}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding DownloadSpeedFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="11.5" Foreground="{Binding DownloadTrafficBrushHex}"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="cap" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                            <NumericUpDown Value="{Binding DownloadLimitKb}"
+                                                           IsEnabled="{Binding IsThrottlingEnabled}"
+                                                           Minimum="0" Maximum="1048576" Increment="64"
+                                                           FormatString="0" Height="28" FontSize="11"
+                                                           Padding="2,1" Width="92" VerticalAlignment="Center"
+                                                           ToolTip.Tip="Download cap in KB/s. 0 = Unlimited."/>
+                                            <TextBlock Text="KB/s" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
                                     </StackPanel>
 
-                                    <!-- Upload Speed (Cyan if active, Muted if idle) -->
-                                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center" Margin="8,0,4,0">
-                                        <TextBlock Text="↑" FontSize="11" Foreground="{Binding UploadTrafficBrushHex}" VerticalAlignment="Center"/>
-                                        <TextBlock Text="{Binding UploadSpeedFormatted}"
-                                                   FontFamily="{StaticResource MonospaceFontFamily}"
-                                                   FontSize="11.5" Foreground="{Binding UploadTrafficBrushHex}"
-                                                   TextTrimming="CharacterEllipsis"
-                                                   VerticalAlignment="Center"/>
+                                    <!-- Upload: live speed + cap -->
+                                    <StackPanel Grid.Column="2" VerticalAlignment="Center" Spacing="4" Margin="8,0,8,0">
+                                        <StackPanel Orientation="Horizontal" Spacing="4">
+                                            <TextBlock Text="↑" FontSize="11" Foreground="{Binding UploadTrafficBrushHex}" VerticalAlignment="Center"/>
+                                            <TextBlock Text="{Binding UploadSpeedFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="11.5" Foreground="{Binding UploadTrafficBrushHex}"
+                                                       VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                                            <TextBlock Text="cap" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                            <NumericUpDown Value="{Binding UploadLimitKb}"
+                                                           IsEnabled="{Binding IsThrottlingEnabled}"
+                                                           Minimum="0" Maximum="1048576" Increment="64"
+                                                           FormatString="0" Height="28" FontSize="11"
+                                                           Padding="2,1" Width="92" VerticalAlignment="Center"
+                                                           ToolTip.Tip="Upload cap in KB/s. 0 = Unlimited."/>
+                                            <TextBlock Text="KB/s" FontSize="10" Foreground="{StaticResource TextMutedBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
                                     </StackPanel>
 
-                                    <!-- Bandwidth Throttle Spinner -->
-                                    <NumericUpDown Grid.Column="5"
-                                                   Value="{Binding BandwidthLimitKb}"
-                                                   IsEnabled="{Binding IsThrottlingEnabled}"
-                                                   Minimum="0" Maximum="1048576" Increment="64"
-                                                   FormatString="0"
-                                                   Height="28"
-                                                   FontSize="11.5"
-                                                   Padding="2,1"
-                                                   VerticalAlignment="Center"
-                                                   HorizontalAlignment="Center"
-                                                   Width="84"
-                                                   ToolTip.Tip="Allowed bandwidth in KB/s. 0 = Unlimited."/>
-
-                                    <!-- Spoof Action Checkbox -->
-                                    <CheckBox Grid.Column="6" Classes="spoof-check"
-                                              IsChecked="{Binding Redirect}"
-                                              IsEnabled="{Binding CanControl}"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
-
-                                    <!-- Block Action Checkbox -->
-                                    <CheckBox Grid.Column="7" Classes="block-check"
-                                              IsChecked="{Binding Block}"
-                                              IsEnabled="{Binding CanControl}"
-                                              HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                    <!-- Control: Limit / Block -->
+                                    <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="14"
+                                                HorizontalAlignment="Center" VerticalAlignment="Center">
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <CheckBox Classes="spoof-check"
+                                                      IsChecked="{Binding Redirect}"
+                                                      IsEnabled="{Binding CanControl}"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip.Tip="Redirect this device through your PC and apply the caps above."/>
+                                            <TextBlock Text="Limit" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="5" VerticalAlignment="Center">
+                                            <CheckBox Classes="block-check"
+                                                      IsChecked="{Binding Block}"
+                                                      IsEnabled="{Binding CanControl}"
+                                                      VerticalAlignment="Center"
+                                                      ToolTip.Tip="Cut all network traffic for this device."/>
+                                            <TextBlock Text="Block" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </StackPanel>
                                 </Grid>
                             </Border>
                         </DataTemplate>

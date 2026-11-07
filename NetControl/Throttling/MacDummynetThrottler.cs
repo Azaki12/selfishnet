@@ -24,9 +24,13 @@ namespace NetControl.Throttling
             ResetAll();
         }
 
-        public void SetLimit(IPAddress ip, int limitKbps)
+        public void SetLimit(IPAddress ip, int downKbps, int upKbps)
         {
             if (_isDisposed || ip == null) return;
+
+            // Best-effort: the dummynet pipe below shapes a single rate for the IP.
+            // Prefer the download limit; fall back to the upload limit when only it is set.
+            int limitKbps = downKbps > 0 ? downKbps : upKbps;
 
             if (limitKbps <= 0)
             {

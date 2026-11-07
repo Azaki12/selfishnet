@@ -6,15 +6,18 @@ using System.Net;
 namespace NetControl.Throttling
 {
     /// <summary>
-    /// Pure C# managed Token Bucket traffic shaper.
-    /// Operates without external binary or OS-specific dependencies,
-    /// providing universal cross-platform support for Windows, Linux, and macOS.
+    /// Pure C# managed Token Bucket traffic shaper with independent download and
+    /// upload buckets per target IP. Operates without external binary or OS-specific
+    /// dependencies; on Windows it is paired with <see cref="ForwardingShaper"/>, which
+    /// relays captured frames and consults <see cref="AllowPacket"/> to decide whether
+    /// a packet fits within the configured per-direction rate.
     /// </summary>
     public class TokenBucketThrottler : IBandwidthThrottler
     {
         public string InterfaceName { get; }
 
-        private readonly ConcurrentDictionary<string, TokenBucket> _buckets = new();
+        private readonly ConcurrentDictionary<string, TokenBucket> _downBuckets = new();
+        private readonly ConcurrentDictionary<string, TokenBucket> _upBuckets = new();
         private bool _isDisposed = false;
 
         public TokenBucketThrottler(string interfaceName)
@@ -22,13 +25,19 @@ namespace NetControl.Throttling
             InterfaceName = interfaceName ?? string.Empty;
         }
 
-        public void SetLimit(IPAddress ip, int limitKbps)
+        public void SetLimit(IPAddress ip, int downKbps, int upKbps)
         {
             if (_isDisposed || ip == null) return;
 
+            ApplyDirection(_downBuckets, ip.ToString(), downKbps);
+            ApplyDirection(_upBuckets, ip.ToString(), upKbps);
+        }
+
+        private static void ApplyDirection(ConcurrentDictionary<string, TokenBucket> buckets, string ipStr, int limitKbps)
+        {
             if (limitKbps <= 0)
             {
-                RemoveLimit(ip);
+                buckets.TryRemove(ipStr, out _);
                 return;
             }
 
@@ -36,8 +45,8 @@ namespace NetControl.Throttling
             // Allow up to 1.5 seconds worth of burst capacity
             long maxCapacity = Math.Max(rateBytesPerSec * 3 / 2, 4096);
 
-            _buckets.AddOrUpdate(
-                ip.ToString(),
+            buckets.AddOrUpdate(
+                ipStr,
                 _ => new TokenBucket(rateBytesPerSec, maxCapacity),
                 (_, existing) =>
                 {
@@ -49,19 +58,21 @@ namespace NetControl.Throttling
         public void RemoveLimit(IPAddress ip)
         {
             if (_isDisposed || ip == null) return;
-            _buckets.TryRemove(ip.ToString(), out _);
+            _downBuckets.TryRemove(ip.ToString(), out _);
+            _upBuckets.TryRemove(ip.ToString(), out _);
         }
 
         /// <summary>
-        /// Evaluates whether a packet of the given size should be allowed through.
-        /// Returns true if bandwidth allowance is available or if the IP is not throttled;
-        /// returns false if the packet exceeds the rate limit budget.
+        /// Evaluates whether a packet of the given size should be allowed through for the
+        /// given direction. Returns true when allowance is available or the direction is
+        /// not throttled; returns false when the packet exceeds the rate-limit budget.
         /// </summary>
-        public bool AllowPacket(IPAddress ip, int packetSizeBytes)
+        public bool AllowPacket(IPAddress ip, int packetSizeBytes, bool isDownload)
         {
             if (_isDisposed || ip == null) return true;
 
-            if (_buckets.TryGetValue(ip.ToString(), out var bucket))
+            var buckets = isDownload ? _downBuckets : _upBuckets;
+            if (buckets.TryGetValue(ip.ToString(), out var bucket))
             {
                 return bucket.TryConsume(packetSizeBytes);
             }
@@ -71,7 +82,8 @@ namespace NetControl.Throttling
 
         public void ResetAll()
         {
-            _buckets.Clear();
+            _downBuckets.Clear();
+            _upBuckets.Clear();
         }
 
         public void Dispose()
@@ -136,4 +148,3 @@ namespace NetControl.Throttling
         }
     }
 }
-

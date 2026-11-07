@@ -11,10 +11,11 @@ namespace NetControl.Throttling
         string InterfaceName { get; }
 
         /// <summary>
-        /// Sets the maximum bandwidth limit for a target IP in KB/s.
-        /// If limitKbps <= 0, the limit is removed.
+        /// Sets the maximum bandwidth limit for a target IP in KB/s, independently
+        /// per direction. A value &lt;= 0 for a direction removes that direction's limit
+        /// (0 = unlimited). If both are &lt;= 0, all limits for the IP are removed.
         /// </summary>
-        void SetLimit(IPAddress ip, int limitKbps);
+        void SetLimit(IPAddress ip, int downKbps, int upKbps);
 
         /// <summary>
         /// Removes any active bandwidth limit for the given target IP.

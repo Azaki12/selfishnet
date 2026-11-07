@@ -1,10 +1,67 @@
 using System;
+using System.Net;
+using NetControl.Throttling;
 using Xunit;
 
 namespace NetControl.Tests
 {
     public class TrafficRateTests
     {
+        private static readonly IPAddress TestIp = IPAddress.Parse("192.168.1.50");
+
+        [Fact]
+        public void SetLimit_DownOnly_ThrottlesDownloadNotUpload()
+        {
+            var throttler = new TokenBucketThrottler("test0");
+            throttler.SetLimit(TestIp, downKbps: 100, upKbps: 0);
+
+            bool downEventuallyDenied = false;
+            for (int i = 0; i < 1000; i++)
+            {
+                if (!throttler.AllowPacket(TestIp, 1024, isDownload: true))
+                {
+                    downEventuallyDenied = true;
+                    break;
+                }
+            }
+            Assert.True(downEventuallyDenied, "Download should be denied once its bucket is drained.");
+
+            // Upload has no limit (0) -> always allowed.
+            for (int i = 0; i < 1000; i++)
+            {
+                Assert.True(throttler.AllowPacket(TestIp, 1024, isDownload: false));
+            }
+        }
+
+        [Fact]
+        public void SetLimit_SeparateRates_EachDirectionIndependent()
+        {
+            var throttler = new TokenBucketThrottler("test1");
+            throttler.SetLimit(TestIp, downKbps: 50, upKbps: 200);
+
+            int downAllowed = 0;
+            for (int i = 0; i < 1000; i++)
+                if (throttler.AllowPacket(TestIp, 1024, isDownload: true)) downAllowed++;
+
+            int upAllowed = 0;
+            for (int i = 0; i < 1000; i++)
+                if (throttler.AllowPacket(TestIp, 1024, isDownload: false)) upAllowed++;
+
+            Assert.True(downAllowed < upAllowed,
+                $"Stricter download cap should allow fewer packets (down={downAllowed}, up={upAllowed}).");
+        }
+
+        [Fact]
+        public void AllowPacket_NoLimit_AlwaysTrue()
+        {
+            var throttler = new TokenBucketThrottler("test2");
+            for (int i = 0; i < 100; i++)
+            {
+                Assert.True(throttler.AllowPacket(TestIp, 1024, isDownload: true));
+                Assert.True(throttler.AllowPacket(TestIp, 1024, isDownload: false));
+            }
+        }
+
         [Fact]
         public void InitialRates_ShouldBeZeroAndInactive()
         {

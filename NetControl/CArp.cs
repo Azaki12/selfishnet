@@ -21,6 +21,12 @@ namespace NetControl
         private readonly HashSet<IPAddress> _activeSpoofedIps = new();
         private IBandwidthThrottler _bandwidthThrottler;
 
+        // Userland forward-and-shape engine (used on platforms backed by the managed
+        // TokenBucketThrottler, i.e. Windows) so that redirected traffic is actually
+        // relayed and metered instead of relying on OS IP forwarding.
+        private ForwardingShaper _forwardingShaper;
+        private LibPcapLiveDevice _shaperDevice;
+
         public IBandwidthThrottler BandwidthThrottler => _bandwidthThrottler;
 
         private PcList _pcList;
@@ -155,7 +161,8 @@ namespace NetControl
             if (pc == null) return;
             pc.PropertyChanged += (s, e) =>
             {
-                if (e.PropertyName == nameof(PC.BandwidthLimitKb) ||
+                if (e.PropertyName == nameof(PC.DownloadLimitKb) ||
+                    e.PropertyName == nameof(PC.UploadLimitKb) ||
                     e.PropertyName == nameof(PC.Redirect) ||
                     e.PropertyName == nameof(PC.Block))
                 {
@@ -173,9 +180,9 @@ namespace NetControl
 
             if (_isSpoofing && target.Redirect && target.CanControl)
             {
-                if (target.BandwidthLimitKb > 0)
+                if (target.DownloadLimitKb > 0 || target.UploadLimitKb > 0)
                 {
-                    _bandwidthThrottler.SetLimit(target.Ip, target.BandwidthLimitKb);
+                    _bandwidthThrottler.SetLimit(target.Ip, target.DownloadLimitKb, target.UploadLimitKb);
                 }
                 else
                 {
@@ -384,6 +391,7 @@ namespace NetControl
                 _isSpoofing = true;
                 _spoofingThread = new Thread(SpoofLoop) { IsBackground = true };
                 _spoofingThread.Start();
+                StartForwardingShaper();
                 Console.WriteLine(">>> ARP SPOOF STARTED <<<");
             }
         }
@@ -393,11 +401,90 @@ namespace NetControl
             if (_isSpoofing)
             {
                 _isSpoofing = false;
+                StopForwardingShaper();
                 _spoofingThread?.Join(TimeSpan.FromSeconds(5));
                 _spoofingThread = null;
                 _bandwidthThrottler?.ResetAll();
                 Console.WriteLine(">>> ARP SPOOF STOPPED <<<");
             }
+        }
+
+        // ──────────────────────────────────────────────
+        //  Userland Forwarding + Shaping (managed-throttler platforms)
+        // ──────────────────────────────────────────────
+
+        /// <summary>
+        /// Starts the userland forward-and-shape engine when the active throttler is the
+        /// managed <see cref="TokenBucketThrottler"/> (Windows). On Linux/macOS the kernel
+        /// shapers (tc/dummynet) handle throttling, so no userland relay is needed.
+        /// </summary>
+        private void StartForwardingShaper()
+        {
+            if (_bandwidthThrottler is not TokenBucketThrottler tokenThrottler) return;
+            if (LocalMac == null || RouterMac == null) return;
+
+            try
+            {
+                _shaperDevice = new LibPcapLiveDevice(_device.Interface);
+                _shaperDevice.Open(DeviceModes.Promiscuous, 100);
+
+                // Only frames redirected to us, excluding our own re-injected frames.
+                string localMacStr = FormatMac(LocalMac);
+                _shaperDevice.Filter = $"ip and ether dst {localMacStr} and not ether src {localMacStr}";
+
+                _forwardingShaper = new ForwardingShaper(_shaperDevice, tokenThrottler);
+                _forwardingShaper.Start(() => BuildRelayState(LocalMac, RouterMac, _pcList.Devices));
+                Console.WriteLine("[INFO] Forwarding shaper active (managed throttler).");
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SHAPER] Failed to start forwarding shaper: {ex.Message}");
+                StopForwardingShaper();
+            }
+        }
+
+        private void StopForwardingShaper()
+        {
+            try { _forwardingShaper?.Stop(); } catch { }
+            _forwardingShaper = null;
+
+            try { _shaperDevice?.Close(); } catch { }
+            _shaperDevice = null;
+        }
+
+        /// <summary>
+        /// Builds a snapshot of the devices currently under control (redirected and
+        /// controllable) for the forwarding shaper: their IPs and MACs, plus our MAC and
+        /// the gateway MAC.
+        /// </summary>
+        public static RelayState BuildRelayState(byte[] localMac, byte[] routerMac, IReadOnlyList<PC> devices)
+        {
+            var state = new RelayState
+            {
+                LocalMac = localMac,
+                RouterMac = routerMac
+            };
+
+            if (devices == null) return state;
+
+            foreach (PC pc in devices)
+            {
+                if (!pc.Redirect || !pc.CanControl || pc.Mac == null || pc.Ip == null) continue;
+
+                byte[] ipBytes = pc.Ip.GetAddressBytes();
+                if (ipBytes.Length != 4) continue;
+
+                uint key = (uint)((ipBytes[0] << 24) | (ipBytes[1] << 16) | (ipBytes[2] << 8) | ipBytes[3]);
+                state.ManagedIps.Add(key);
+                state.DeviceMacByIp[key] = pc.Mac.GetAddressBytes();
+            }
+
+            return state;
+        }
+
+        private static string FormatMac(byte[] mac)
+        {
+            return string.Join(":", Array.ConvertAll(mac, b => b.ToString("x2")));
         }
 
         private void SpoofLoop()
@@ -435,9 +522,9 @@ namespace NetControl
                         {
                             currentSpoofedThisCycle.Add(target.Ip);
 
-                            if (target.BandwidthLimitKb > 0)
+                            if (target.DownloadLimitKb > 0 || target.UploadLimitKb > 0)
                             {
-                                _bandwidthThrottler?.SetLimit(target.Ip, target.BandwidthLimitKb);
+                                _bandwidthThrottler?.SetLimit(target.Ip, target.DownloadLimitKb, target.UploadLimitKb);
                             }
                             else
                             {
@@ -909,6 +996,8 @@ namespace NetControl
 
             try { if (_trafficDevice != null && _trafficDevice.Opened) _trafficDevice.Close(); } catch { }
             _trafficDevice = null;
+
+            StopForwardingShaper();
 
             try
             {
