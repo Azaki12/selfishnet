@@ -47,5 +47,26 @@ namespace NetControl.Tests
             Assert.Equal(LocalMac, state.LocalMac);
             Assert.Equal(RouterMac, state.RouterMac);
         }
+
+        [Fact]
+        public void BuildRelayState_MonitorAll_IncludesControllableDevicesExceptBlocked()
+        {
+            var a = new PC { Ip = IPAddress.Parse("192.168.1.23"), Mac = new PhysicalAddress(new byte[] { 1, 1, 1, 1, 1, 1 }) };
+            var b = new PC { Ip = IPAddress.Parse("192.168.1.24"), Mac = new PhysicalAddress(new byte[] { 2, 2, 2, 2, 2, 2 }) };
+            var blocked = new PC { Ip = IPAddress.Parse("192.168.1.25"), Mac = new PhysicalAddress(new byte[] { 3, 3, 3, 3, 3, 3 }) };
+            blocked.Block = true;
+            var local = new PC { Ip = IPAddress.Parse("192.168.1.10"), IsLocalPc = true };
+            var gateway = new PC { Ip = IPAddress.Parse("192.168.1.1"), IsGateway = true };
+
+            var devices = new List<PC> { local, gateway, a, b, blocked };
+
+            RelayState state = CArp.BuildRelayState(LocalMac, RouterMac, devices, monitorAll: true);
+
+            // Both plain controllable devices are forwarded; blocked, local and gateway are not.
+            Assert.Equal(2, state.ManagedIps.Count);
+            Assert.Contains(ToUint(new byte[] { 192, 168, 1, 23 }), state.ManagedIps);
+            Assert.Contains(ToUint(new byte[] { 192, 168, 1, 24 }), state.ManagedIps);
+            Assert.DoesNotContain(ToUint(new byte[] { 192, 168, 1, 25 }), state.ManagedIps);
+        }
     }
 }

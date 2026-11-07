@@ -33,6 +33,9 @@ namespace NetControl
         // Periodically flushes accumulated per-device data usage to disk.
         private DispatcherTimer _saveTimer;
 
+        // Desired "monitor all" state, re-applied to each new engine on scan.
+        private bool _monitorAllDesired;
+
         // ── Dashboard Metrics Properties ──
 
         private int _totalDevicesCount = 0;
@@ -150,6 +153,15 @@ namespace NetControl
         public void OnMonitorClick(object sender, RoutedEventArgs e)
         {
             OpenMonitor();
+        }
+
+        public void OnMonitorAllChanged(object sender, RoutedEventArgs e)
+        {
+            if (sender is CheckBox cb)
+            {
+                _monitorAllDesired = cb.IsChecked == true;
+                if (_engine != null) _engine.MonitorAllDevices = _monitorAllDesired;
+            }
         }
 
         private void OpenMonitor()
@@ -546,6 +558,7 @@ namespace NetControl
 
                 _engine = newEngine;
                 _identifierService = newIdService;
+                _engine.MonitorAllDevices = _monitorAllDesired;
                 _engine.OnInterfaceDisconnected += OnEngineInterfaceDisconnected;
 
                 // Show detected network info in metadata footer

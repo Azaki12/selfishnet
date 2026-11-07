@@ -87,6 +87,15 @@
                     </StackPanel>
                 </StackPanel>
 
+                <!-- Monitor-all toggle -->
+                <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center" Margin="16,0,0,0">
+                    <CheckBox Name="MonitorAllCheck" Classes="spoof-check"
+                              IsCheckedChanged="OnMonitorAllChanged"
+                              Content="Monitor all devices"
+                              Foreground="{StaticResource TextSecondaryBrush}" FontSize="12"
+                              ToolTip.Tip="Route every device through this PC at full speed so their live speed and data usage show even without a Limit. Requires spoofing to be ON. Puts all LAN traffic through this PC (heavier)."/>
+                </StackPanel>
+
                 <!-- Interface Selector & Action Controls -->
                 <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
                     <TextBlock Text="Interface:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"/>

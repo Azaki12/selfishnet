@@ -27,6 +27,18 @@ namespace NetControl
         private ForwardingShaper _forwardingShaper;
         private LibPcapLiveDevice _shaperDevice;
 
+        private volatile bool _monitorAll;
+        /// <summary>
+        /// When true, every controllable device is redirected through this PC at full speed
+        /// (unless it has its own cap/block) so its live speed and data usage can be observed
+        /// even without an explicit Limit. Only takes effect while spoofing is active.
+        /// </summary>
+        public bool MonitorAllDevices
+        {
+            get => _monitorAll;
+            set => _monitorAll = value;
+        }
+
         public IBandwidthThrottler BandwidthThrottler => _bandwidthThrottler;
 
         private PcList _pcList;
@@ -326,17 +338,7 @@ namespace NetControl
         {
             try
             {
-                // Discover gateway first (3 attempts)
-                if (RouterIp != null)
-                {
-                    for (int k = 0; k < 3 && _isDiscovering; k++)
-                    {
-                        SendArpRequest(new IPAddress(RouterIp));
-                        Thread.Sleep(50);
-                    }
-                }
-
-                // Calculate network range based on real subnet mask
+                // Calculate network range once based on the real subnet mask.
                 byte[] networkAddr = GetNetworkAddress(LocalIp, SubnetMask);
                 byte[] broadcastAddr = GetBroadcastAddress(LocalIp, SubnetMask);
                 uint networkUint = BytesToUint(networkAddr);
@@ -349,25 +351,44 @@ namespace NetControl
                                   $"Broadcast: {new IPAddress(broadcastAddr)} " +
                                   $"Hosts to scan: {maxHosts}/{totalHosts}");
 
-                // Two sweep rounds: a single ARP probe is easily missed (Wi-Fi power
-                // save, collisions), so probe each host twice, spaced by a full sweep.
-                // The passive ARP listener keeps discovering devices as they talk, too.
-                for (int round = 0; round < 2 && _isDiscovering; round++)
+                // Re-sweep periodically so devices that were asleep, in Wi-Fi power
+                // save, or that joined after the first scan are eventually found.
+                // The passive ARP listener also keeps learning devices as they talk.
+                while (_isDiscovering)
                 {
-                    for (uint offset = 1; offset <= maxHosts && _isDiscovering; offset++)
+                    // Gateway first (3 attempts).
+                    if (RouterIp != null)
                     {
-                        uint targetUint = networkUint + offset;
-                        byte[] targetBytes = UintToBytes(targetUint);
-
-                        if (Tools.AreValuesEqual(targetBytes, LocalIp)) continue;
-                        if (RouterIp != null && Tools.AreValuesEqual(targetBytes, RouterIp)) continue;
-
-                        IPAddress target = new IPAddress(targetBytes);
-                        SendArpRequest(target);
-                        Thread.Sleep(5);
+                        for (int k = 0; k < 3 && _isDiscovering; k++)
+                        {
+                            SendArpRequest(new IPAddress(RouterIp));
+                            Thread.Sleep(50);
+                        }
                     }
 
-                    if (round == 0 && _isDiscovering) Thread.Sleep(400);
+                    // Two sweep rounds — a single ARP probe is easily missed.
+                    for (int round = 0; round < 2 && _isDiscovering; round++)
+                    {
+                        for (uint offset = 1; offset <= maxHosts && _isDiscovering; offset++)
+                        {
+                            uint targetUint = networkUint + offset;
+                            byte[] targetBytes = UintToBytes(targetUint);
+
+                            if (Tools.AreValuesEqual(targetBytes, LocalIp)) continue;
+                            if (RouterIp != null && Tools.AreValuesEqual(targetBytes, RouterIp)) continue;
+
+                            SendArpRequest(new IPAddress(targetBytes));
+                            Thread.Sleep(5);
+                        }
+
+                        if (round == 0 && _isDiscovering) Thread.Sleep(400);
+                    }
+
+                    // Wait ~45s before the next full re-sweep (in short slices so stop is fast).
+                    for (int s = 0; s < 90 && _isDiscovering; s++)
+                    {
+                        Thread.Sleep(500);
+                    }
                 }
             }
             catch (Exception ex)
@@ -441,7 +462,7 @@ namespace NetControl
                 _shaperDevice.Filter = $"ip and ether dst {localMacStr} and not ether src {localMacStr}";
 
                 _forwardingShaper = new ForwardingShaper(_shaperDevice, tokenThrottler);
-                _forwardingShaper.Start(() => BuildRelayState(LocalMac, RouterMac, _pcList.Devices));
+                _forwardingShaper.Start(() => BuildRelayState(LocalMac, RouterMac, _pcList.Devices, _monitorAll));
                 Console.WriteLine("[INFO] Forwarding shaper active (managed throttler).");
             }
             catch (Exception ex)
@@ -465,7 +486,7 @@ namespace NetControl
         /// controllable) for the forwarding shaper: their IPs and MACs, plus our MAC and
         /// the gateway MAC.
         /// </summary>
-        public static RelayState BuildRelayState(byte[] localMac, byte[] routerMac, IReadOnlyList<PC> devices)
+        public static RelayState BuildRelayState(byte[] localMac, byte[] routerMac, IReadOnlyList<PC> devices, bool monitorAll = false)
         {
             var state = new RelayState
             {
@@ -477,7 +498,10 @@ namespace NetControl
 
             foreach (PC pc in devices)
             {
-                if (!pc.Redirect || !pc.CanControl || pc.Mac == null || pc.Ip == null) continue;
+                // Forward any device we are redirecting — explicitly (Limit) or because
+                // "monitor all" is on — except blocked ones (those must stay cut off).
+                bool redirected = (pc.Redirect || monitorAll) && !pc.Block;
+                if (!redirected || !pc.CanControl || pc.Mac == null || pc.Ip == null) continue;
 
                 byte[] ipBytes = pc.Ip.GetAddressBytes();
                 if (ipBytes.Length != 4) continue;
@@ -526,7 +550,7 @@ namespace NetControl
                             SendArpReply(RouterMac, RouterIp,
                                         deadMac, target.Ip.GetAddressBytes());
                         }
-                        else if (target.Redirect)
+                        else if (target.Redirect || _monitorAll)
                         {
                             currentSpoofedThisCycle.Add(target.Ip);
 

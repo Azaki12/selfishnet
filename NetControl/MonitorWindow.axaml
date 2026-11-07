@@ -78,6 +78,11 @@
                                                        FontFamily="{StaticResource MonospaceFontFamily}"
                                                        FontSize="10.5" Foreground="{Binding UploadTrafficBrushHex}"/>
                                         </StackPanel>
+                                        <TextBlock Text="{Binding LimitSummary}"
+                                                   IsVisible="{Binding HasAnyLimit}"
+                                                   FontSize="9.5" HorizontalAlignment="Right"
+                                                   Foreground="{StaticResource AccentWarningBrush}"
+                                                   ToolTip.Tip="Applied download/upload caps"/>
                                     </StackPanel>
                                 </Grid>
                             </Border>

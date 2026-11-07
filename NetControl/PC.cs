@@ -275,6 +275,8 @@ namespace NetControl
                     _downloadLimitKb = clamped;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(DownloadLimitDisplay));
+                    OnPropertyChanged(nameof(HasAnyLimit));
+                    OnPropertyChanged(nameof(LimitSummary));
                 }
             }
         }
@@ -292,12 +294,20 @@ namespace NetControl
                     _uploadLimitKb = clamped;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(UploadLimitDisplay));
+                    OnPropertyChanged(nameof(HasAnyLimit));
+                    OnPropertyChanged(nameof(LimitSummary));
                 }
             }
         }
 
         public string DownloadLimitDisplay => _downloadLimitKb == 0 ? "Unlimited" : $"{_downloadLimitKb} KB/s";
         public string UploadLimitDisplay => _uploadLimitKb == 0 ? "Unlimited" : $"{_uploadLimitKb} KB/s";
+
+        public bool HasAnyLimit => _downloadLimitKb > 0 || _uploadLimitKb > 0;
+
+        /// <summary>Compact per-direction cap readout for the monitor widget (∞ when unlimited).</summary>
+        public string LimitSummary =>
+            $"↓{(_downloadLimitKb > 0 ? _downloadLimitKb.ToString() : "∞")} ↑{(_uploadLimitKb > 0 ? _uploadLimitKb.ToString() : "∞")} KB/s";
 
         // ── Cumulative data usage + user-controlled data budget (persisted per MAC) ──
 
