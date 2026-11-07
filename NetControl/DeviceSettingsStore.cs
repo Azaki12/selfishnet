@@ -14,6 +14,8 @@ namespace NetControl
         public int UploadLimitKb { get; set; }
         public bool Redirect { get; set; }
         public bool Block { get; set; }
+        public long TotalBytes { get; set; }
+        public double DataCapGb { get; set; }
     }
 
     /// <summary>

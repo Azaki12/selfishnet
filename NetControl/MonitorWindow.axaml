@@ -54,9 +54,16 @@
                                         <TextBlock Text="{Binding DeviceLabel}" FontSize="12" FontWeight="SemiBold"
                                                    Foreground="{StaticResource TextPrimaryBrush}"
                                                    TextTrimming="CharacterEllipsis"/>
-                                        <TextBlock Text="{Binding IpDisplay}"
-                                                   FontFamily="{StaticResource MonospaceFontFamily}"
-                                                   FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                                        <StackPanel Orientation="Horizontal" Spacing="5">
+                                            <TextBlock Text="{Binding IpDisplay}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                                            <TextBlock Text="·" FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                                            <TextBlock Text="{Binding DataUsedFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="10" Foreground="{StaticResource TextSecondaryBrush}"
+                                                       ToolTip.Tip="Total data used (all-time)"/>
+                                        </StackPanel>
                                     </StackPanel>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" HorizontalAlignment="Right">
                                         <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right">

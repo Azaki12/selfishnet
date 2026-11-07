@@ -299,6 +299,83 @@ namespace NetControl
         public string DownloadLimitDisplay => _downloadLimitKb == 0 ? "Unlimited" : $"{_downloadLimitKb} KB/s";
         public string UploadLimitDisplay => _uploadLimitKb == 0 ? "Unlimited" : $"{_uploadLimitKb} KB/s";
 
+        // ── Cumulative data usage + user-controlled data budget (persisted per MAC) ──
+
+        private long _totalBytes;
+        /// <summary>All-time cumulative bytes (download + upload) observed for this device.</summary>
+        public long TotalBytes
+        {
+            get => Interlocked.Read(ref _totalBytes);
+            set
+            {
+                Interlocked.Exchange(ref _totalBytes, Math.Max(0, value));
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(DataUsedFormatted));
+                OnPropertyChanged(nameof(IsOverDataCap));
+            }
+        }
+
+        private double _dataCapGb;
+        /// <summary>User-set maximum total data for this device, in GB (0 = unlimited).</summary>
+        public double DataCapGb
+        {
+            get => _dataCapGb;
+            set
+            {
+                double clamped = value < 0 ? 0 : value;
+                if (Math.Abs(_dataCapGb - clamped) > 0.0001)
+                {
+                    _dataCapGb = clamped;
+                    OnPropertyChanged();
+                    OnPropertyChanged(nameof(DataCapDisplay));
+                    OnPropertyChanged(nameof(IsOverDataCap));
+                }
+            }
+        }
+
+        public string DataUsedFormatted => FormatBytes(Interlocked.Read(ref _totalBytes));
+        public string DataCapDisplay => _dataCapGb <= 0 ? "∞" : $"{_dataCapGb:0.##} GB";
+
+        /// <summary>True when a cap is set and cumulative usage has reached it.</summary>
+        public bool IsOverDataCap =>
+            _dataCapGb > 0 && Interlocked.Read(ref _totalBytes) >= (long)(_dataCapGb * 1073741824.0);
+
+        /// <summary>
+        /// Adds observed bytes to the all-time total. When the device reaches its data cap,
+        /// it is automatically blocked (if controllable) so it cannot exceed the budget.
+        /// </summary>
+        public void RegisterTrafficBytes(long bytes)
+        {
+            if (bytes <= 0) return;
+            Interlocked.Add(ref _totalBytes, bytes);
+            OnPropertyChanged(nameof(DataUsedFormatted));
+            OnPropertyChanged(nameof(IsOverDataCap));
+
+            if (IsOverDataCap && CanControl && !_block)
+            {
+                Block = true; // hard stop once the budget is spent
+            }
+        }
+
+        public void ResetDataUsage()
+        {
+            Interlocked.Exchange(ref _totalBytes, 0);
+            OnPropertyChanged(nameof(TotalBytes));
+            OnPropertyChanged(nameof(DataUsedFormatted));
+            OnPropertyChanged(nameof(IsOverDataCap));
+        }
+
+        public static string FormatBytes(long bytes)
+        {
+            if (bytes < 1024) return $"{bytes} B";
+            double kb = bytes / 1024.0;
+            if (kb < 1024) return $"{kb:0.#} KB";
+            double mb = kb / 1024.0;
+            if (mb < 1024) return $"{mb:0.#} MB";
+            double gb = mb / 1024.0;
+            return $"{gb:0.##} GB";
+        }
+
         private bool _isGateway;
         public bool IsGateway
         {

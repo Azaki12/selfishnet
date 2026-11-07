@@ -30,6 +30,9 @@ namespace NetControl
         // Compact always-on-top live monitor (single instance).
         private MonitorWindow _monitorWindow;
 
+        // Periodically flushes accumulated per-device data usage to disk.
+        private DispatcherTimer _saveTimer;
+
         // ── Dashboard Metrics Properties ──
 
         private int _totalDevicesCount = 0;
@@ -131,6 +134,10 @@ namespace NetControl
 
             LoadInterfaces();
             SetupTrayIcon();
+
+            _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
+            _saveTimer.Tick += (s, e) => SaveAllDeviceSettings();
+            _saveTimer.Start();
 
             if (IsElevationWarningVisible)
             {
@@ -294,6 +301,7 @@ namespace NetControl
             // (see the rename handlers) to avoid a disk write on every keystroke.
             if (e.PropertyName == nameof(PC.DownloadLimitKb) ||
                 e.PropertyName == nameof(PC.UploadLimitKb) ||
+                e.PropertyName == nameof(PC.DataCapGb) ||
                 e.PropertyName == nameof(PC.Redirect) ||
                 e.PropertyName == nameof(PC.Block))
             {
@@ -316,6 +324,8 @@ namespace NetControl
                 pc.CustomName = s.CustomName;
                 pc.DownloadLimitKb = s.DownloadLimitKb;
                 pc.UploadLimitKb = s.UploadLimitKb;
+                pc.TotalBytes = s.TotalBytes;
+                pc.DataCapGb = s.DataCapGb;
                 if (pc.CanControl)
                 {
                     pc.Redirect = s.Redirect;
@@ -328,6 +338,38 @@ namespace NetControl
             }
         }
 
+        private static DeviceSetting Snapshot(PC pc) => new DeviceSetting
+        {
+            CustomName = pc.CustomName,
+            DownloadLimitKb = pc.DownloadLimitKb,
+            UploadLimitKb = pc.UploadLimitKb,
+            Redirect = pc.Redirect,
+            Block = pc.Block,
+            TotalBytes = pc.TotalBytes,
+            DataCapGb = pc.DataCapGb
+        };
+
+        /// <summary>Flushes the current preferences (incl. accumulated usage) for every device.</summary>
+        private void SaveAllDeviceSettings()
+        {
+            foreach (PC pc in DetectedPCs)
+            {
+                if (pc?.Mac == null) continue;
+                string key = DeviceSettingsStore.NormalizeMac(pc.Mac);
+                if (key != null) _settingsStore.Set(key, Snapshot(pc));
+            }
+            _settingsStore.Save();
+        }
+
+        public void OnResetUsageClick(object sender, RoutedEventArgs e)
+        {
+            if ((sender as Control)?.DataContext is PC pc)
+            {
+                pc.ResetDataUsage();
+                SaveDeviceSetting(pc);
+            }
+        }
+
         /// <summary>Persists the current preferences for a device, keyed by its MAC.</summary>
         private void SaveDeviceSetting(PC pc)
         {
@@ -335,14 +377,7 @@ namespace NetControl
             string key = DeviceSettingsStore.NormalizeMac(pc.Mac);
             if (key == null) return;
 
-            _settingsStore.Set(key, new DeviceSetting
-            {
-                CustomName = pc.CustomName,
-                DownloadLimitKb = pc.DownloadLimitKb,
-                UploadLimitKb = pc.UploadLimitKb,
-                Redirect = pc.Redirect,
-                Block = pc.Block
-            });
+            _settingsStore.Set(key, Snapshot(pc));
             _settingsStore.Save();
         }
 
@@ -696,6 +731,9 @@ namespace NetControl
         {
             try
             {
+                _saveTimer?.Stop();
+                _saveTimer = null;
+                SaveAllDeviceSettings(); // persist final usage totals
                 if (_engine != null)
                 {
                     _engine.OnInterfaceDisconnected -= OnEngineInterfaceDisconnected;

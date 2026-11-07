@@ -763,6 +763,10 @@ namespace NetControl
                         long rxBytes = pc.BytesReceived;
                         long txBytes = pc.BytesSent;
 
+                        // Accumulate real goodput into the all-time data counter
+                        // (auto-blocks the device if it reaches its data budget).
+                        pc.RegisterTrafficBytes(rxBytes + txBytes);
+
                         double measuredDownKbps = (rxBytes / 1024.0) / elapsedSeconds;
                         double measuredUpKbps = (txBytes / 1024.0) / elapsedSeconds;
 
