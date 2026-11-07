@@ -75,7 +75,7 @@
         <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}"
                 BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
-            <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto">
+            <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto">
                 <!-- Branding -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Border Width="34" Height="34" CornerRadius="8" ClipToBounds="True" Background="Transparent" VerticalAlignment="Center">
@@ -93,14 +93,22 @@
                     <ComboBox Name="NetInterfacesBox" Width="210" Height="34" FontSize="12.5" VerticalAlignment="Center"/>
                 </StackPanel>
 
-                <Button Grid.Column="3" Name="BtnScan" Classes="primary" Click="OnScanClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center">
+                <Button Grid.Column="3" Name="BtnMonitor" Classes="secondary" Click="OnMonitorClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center"
+                        ToolTip.Tip="Open the compact always-on-top live monitor">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconActivity}" Width="13" Height="13" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Monitor" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Button Grid.Column="4" Name="BtnScan" Classes="primary" Click="OnScanClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="White" VerticalAlignment="Center"/>
                         <TextBlock Text="Scan Network" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
-                <Button Grid.Column="4" Name="BtnSpoof" Classes="danger" Click="OnSpoofClick" Height="34" VerticalAlignment="Center">
+                <Button Grid.Column="5" Name="BtnSpoof" Classes="danger" Click="OnSpoofClick" Height="34" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Name="SpoofButtonIcon" Data="{StaticResource IconZap}" Width="13" Height="13" Foreground="White" VerticalAlignment="Center"/>
                         <TextBlock Name="SpoofButtonText" Text="START ARP SPOOF" VerticalAlignment="Center"/>

@@ -1,0 +1,90 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="NetControl.MonitorWindow"
+        Title="NetControl Monitor"
+        Width="340" Height="440"
+        MinWidth="260" MinHeight="220"
+        SystemDecorations="None"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Background="Transparent">
+
+    <Border Background="{StaticResource AppBackgroundBrush}"
+            BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
+            CornerRadius="10" ClipToBounds="True">
+        <Grid RowDefinitions="Auto, *, Auto">
+
+            <!-- Draggable header -->
+            <Border Grid.Row="0" Name="HeaderBar"
+                    Background="{StaticResource CardBackgroundBrush}"
+                    PointerPressed="OnHeaderPressed"
+                    Padding="12,9">
+                <Grid ColumnDefinitions="Auto, *, Auto">
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconActivity}" Width="14" Height="14"
+                                  Foreground="{StaticResource AccentCyanBrush}"/>
+                        <TextBlock Text="Live Monitor" FontWeight="Bold" FontSize="12.5"
+                                   Foreground="{StaticResource TextPrimaryBrush}"/>
+                    </StackPanel>
+                    <Button Grid.Column="2" Classes="ghost-dismiss" Click="OnMonitorClose"
+                            ToolTip.Tip="Close monitor" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconX}" Width="10" Height="10"
+                                  Foreground="{StaticResource TextMutedBrush}"/>
+                    </Button>
+                </Grid>
+            </Border>
+
+            <Rectangle Grid.Row="0" Fill="{StaticResource BorderDefaultBrush}" Height="1" VerticalAlignment="Bottom"/>
+
+            <!-- Device list -->
+            <Grid Grid.Row="1">
+                <TextBlock Text="No devices yet — scan the network in the main window."
+                           IsVisible="{Binding !#MonitorList.ItemCount}"
+                           FontSize="11" Foreground="{StaticResource TextMutedBrush}"
+                           TextWrapping="Wrap" TextAlignment="Center"
+                           HorizontalAlignment="Center" VerticalAlignment="Center"
+                           MaxWidth="220" Margin="16"/>
+
+                <ListBox Name="MonitorList" Background="Transparent" Margin="4,4,4,4">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border Padding="8,5" BorderBrush="{StaticResource BorderSubtleBrush}" BorderThickness="0,0,0,1">
+                                <Grid ColumnDefinitions="*, Auto">
+                                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="1" Margin="0,0,8,0">
+                                        <TextBlock Text="{Binding DeviceLabel}" FontSize="12" FontWeight="SemiBold"
+                                                   Foreground="{StaticResource TextPrimaryBrush}"
+                                                   TextTrimming="CharacterEllipsis"/>
+                                        <TextBlock Text="{Binding IpDisplay}"
+                                                   FontFamily="{StaticResource MonospaceFontFamily}"
+                                                   FontSize="10" Foreground="{StaticResource TextMutedBrush}"/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2" HorizontalAlignment="Right">
+                                        <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right">
+                                            <TextBlock Text="↓" FontSize="10" Foreground="{Binding DownloadTrafficBrushHex}"/>
+                                            <TextBlock Text="{Binding DownloadSpeedFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="10.5" Foreground="{Binding DownloadTrafficBrushHex}"/>
+                                        </StackPanel>
+                                        <StackPanel Orientation="Horizontal" Spacing="3" HorizontalAlignment="Right">
+                                            <TextBlock Text="↑" FontSize="10" Foreground="{Binding UploadTrafficBrushHex}"/>
+                                            <TextBlock Text="{Binding UploadSpeedFormatted}"
+                                                       FontFamily="{StaticResource MonospaceFontFamily}"
+                                                       FontSize="10.5" Foreground="{Binding UploadTrafficBrushHex}"/>
+                                        </StackPanel>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+            </Grid>
+
+            <!-- Footer -->
+            <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}" Padding="10,6">
+                <TextBlock Text="Drag the header to move · Always on top"
+                           FontSize="9.5" Foreground="{StaticResource TextMutedBrush}"
+                           HorizontalAlignment="Center"/>
+            </Border>
+        </Grid>
+    </Border>
+</Window>

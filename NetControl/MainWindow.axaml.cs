@@ -27,6 +27,9 @@ namespace NetControl
         private readonly HashSet<PC> _settingsApplied = new();
         private bool _applyingSettings;
 
+        // Compact always-on-top live monitor (single instance).
+        private MonitorWindow _monitorWindow;
+
         // ── Dashboard Metrics Properties ──
 
         private int _totalDevicesCount = 0;
@@ -135,6 +138,30 @@ namespace NetControl
             }
         }
 
+        // ── Compact live monitor window ──
+
+        public void OnMonitorClick(object sender, RoutedEventArgs e)
+        {
+            OpenMonitor();
+        }
+
+        private void OpenMonitor()
+        {
+            Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_monitorWindow == null)
+                {
+                    _monitorWindow = new MonitorWindow(DetectedPCs);
+                    _monitorWindow.Closed += (s, args) => _monitorWindow = null;
+                    _monitorWindow.Show();
+                }
+                else
+                {
+                    _monitorWindow.Activate();
+                }
+            });
+        }
+
         // ── System tray / run in background ──
 
         private TrayIcon _trayIcon;
@@ -156,6 +183,10 @@ namespace NetControl
                 var showItem = new NativeMenuItem("Show NetControl");
                 showItem.Click += (s, e) => RestoreFromTray();
                 menu.Items.Add(showItem);
+
+                var monitorItem = new NativeMenuItem("Open monitor");
+                monitorItem.Click += (s, e) => OpenMonitor();
+                menu.Items.Add(monitorItem);
 
                 var quitItem = new NativeMenuItem("Quit");
                 quitItem.Click += (s, e) => QuitApplication();
@@ -674,6 +705,13 @@ namespace NetControl
                 _identifierService = null;
                 _engine?.Dispose();
                 _engine = null;
+
+                if (_monitorWindow != null)
+                {
+                    var mw = _monitorWindow;
+                    _monitorWindow = null;
+                    mw.Close();
+                }
 
                 if (_trayIcon != null)
                 {

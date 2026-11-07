@@ -108,6 +108,17 @@
             <Setter Property="Opacity" Value="0.5"/>
         </Style>
 
+        <!-- Secondary / Neutral Button (Monitor) -->
+        <Style Selector="Button.secondary">
+            <Setter Property="Background" Value="{StaticResource CardBackgroundElevatedBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+            <Setter Property="BorderBrush" Value="{StaticResource BorderDefaultBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+        <Style Selector="Button.secondary:pointerover">
+            <Setter Property="Background" Value="{StaticResource BorderDefaultBrush}"/>
+        </Style>
+
         <!-- Stop Spoof Active Button -->
         <Style Selector="Button.active-stop">
             <Setter Property="Background" Value="{StaticResource CardBackgroundElevatedBrush}"/>
