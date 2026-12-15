@@ -106,7 +106,7 @@
                         ToolTip.Tip="Open the compact always-on-top live monitor">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Data="{StaticResource IconActivity}" Width="13" Height="13" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
-                        <TextBlock Text="Monitor" VerticalAlignment="Center"/>
+                        <TextBlock Name="BtnMonitorText" Text="Monitor" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 

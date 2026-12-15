@@ -32,6 +32,15 @@ namespace NetControl
             }
         }
 
+        private void OnResizePressed(object sender, PointerPressedEventArgs e)
+        {
+            // Frameless windows have no native resize border, so drive it from the grip.
+            if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            {
+                BeginResizeDrag(WindowEdge.SouthEast, e);
+            }
+        }
+
         public void OnMonitorClose(object sender, RoutedEventArgs e)
         {
             Close();

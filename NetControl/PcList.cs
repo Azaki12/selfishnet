@@ -36,30 +36,69 @@ namespace NetControl
             if (pc?.Ip == null) return false;
 
             bool isNew = false;
+            bool matched = false;
+            List<PC> displaced = null; // stale entries evicted because their IP was reassigned
             lock (_syncLock)
             {
-                foreach (PC item in _devices)
+                // Primary identity is the MAC address. A device keeps its managed state
+                // (limit/block/usage, all saved per MAC) across IP changes — DHCP renewals,
+                // reconnects, or a device deliberately releasing its lease — because we match
+                // the existing entry by MAC and just move it to the new IP. This is what
+                // stops an IP change from bypassing a rule.
+                if (pc.Mac != null)
                 {
-                    if (item.Ip != null && item.Ip.Equals(pc.Ip))
+                    foreach (PC item in _devices)
                     {
-                        item.TimeSinceLastArp = DateTime.Now;
-                        // Update MAC if changed or newly detected
-                        if (pc.Mac != null && (item.Mac == null || !item.Mac.Equals(pc.Mac)))
+                        if (item.Mac != null && item.Mac.Equals(pc.Mac))
                         {
-                            item.Mac = pc.Mac;
+                            item.TimeSinceLastArp = DateTime.Now;
+                            if (pc.Ip != null && !pc.Ip.Equals(item.Ip))
+                            {
+                                item.Ip = pc.Ip; // follow the device to its new address
+                                // Evict any other entry that was holding this IP (the old
+                                // occupant has moved or left); it would otherwise be a ghost.
+                                displaced = EvictOthersWithIpNoLock(pc.Ip, keep: item);
+                            }
+                            if (pc.IsGateway && !item.IsGateway) item.IsGateway = true;
+                            if (pc.IsLocalPc && !item.IsLocalPc) item.IsLocalPc = true;
+                            matched = true;
+                            break;
                         }
-                        if (pc.IsGateway && !item.IsGateway) item.IsGateway = true;
-                        if (pc.IsLocalPc && !item.IsLocalPc) item.IsLocalPc = true;
-                        return false;
                     }
                 }
-                _devices.Add(pc);
-                isNew = true;
+
+                // Fallback: match by IP only when the MAC is unknown on one side. A known but
+                // DIFFERENT MAC at the same IP means a new physical device took that address,
+                // so we must NOT reuse the old entry's rules — fall through and add it fresh.
+                if (!matched)
+                {
+                    foreach (PC item in _devices)
+                    {
+                        if (item.Ip != null && item.Ip.Equals(pc.Ip) &&
+                            (item.Mac == null || pc.Mac == null || item.Mac.Equals(pc.Mac)))
+                        {
+                            item.TimeSinceLastArp = DateTime.Now;
+                            if (pc.Mac != null && item.Mac == null) item.Mac = pc.Mac;
+                            if (pc.IsGateway && !item.IsGateway) item.IsGateway = true;
+                            if (pc.IsLocalPc && !item.IsLocalPc) item.IsLocalPc = true;
+                            matched = true;
+                            break;
+                        }
+                    }
+                }
+
+                if (!matched)
+                {
+                    _devices.Add(pc);
+                    isNew = true;
+                }
             }
+
+            // Invoke callbacks outside the lock to prevent UI thread deadlocks.
+            FireRemovals(displaced);
 
             if (isNew)
             {
-                // Invoke callback outside lock to prevent UI thread deadlocks
                 _onDeviceAdded?.Invoke(pc);
 
                 // Fire-and-forget device identification (OUI + DNS + heuristic)
@@ -69,7 +108,33 @@ namespace NetControl
                 }
             }
 
-            return true;
+            return isNew;
+        }
+
+        /// <summary>
+        /// Removes every device (other than <paramref name="keep"/>) currently holding
+        /// <paramref name="ip"/>. Caller must hold <see cref="_syncLock"/>. Returns the
+        /// evicted entries so the caller can fire removal callbacks outside the lock.
+        /// </summary>
+        private List<PC> EvictOthersWithIpNoLock(IPAddress ip, PC keep)
+        {
+            List<PC> removed = null;
+            for (int i = _devices.Count - 1; i >= 0; i--)
+            {
+                PC d = _devices[i];
+                if (!ReferenceEquals(d, keep) && d.Ip != null && d.Ip.Equals(ip))
+                {
+                    (removed ??= new List<PC>()).Add(d);
+                    _devices.RemoveAt(i);
+                }
+            }
+            return removed;
+        }
+
+        private void FireRemovals(List<PC> removed)
+        {
+            if (removed == null) return;
+            foreach (PC pc in removed) _onDeviceRemoved?.Invoke(pc);
         }
 
         public bool RemoveDevice(PC pc)

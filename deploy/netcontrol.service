@@ -1,0 +1,43 @@
+[Unit]
+# NetControl — ARP-based LAN traffic manager (self-contained single-file build).
+# This is a TEMPLATE: deploy.ps1 fills in __NC_USER__ / __NC_DIR__ (and, with
+# -Headless, rewrites ExecStart/target) before copying it to the Pi.
+Description=NetControl ARP traffic manager
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=__NC_DIR__/NetControl
+WorkingDirectory=__NC_DIR__
+# Restart=always so the app comes back on its own if it exits for ANY reason --
+# including you closing the window. Want closing it to stick instead? Change this
+# to 'on-failure' and run: sudo systemctl daemon-reload && sudo systemctl restart netcontrol
+Restart=always
+RestartSec=3
+
+# --- Run as your user, with just the capabilities needed for raw capture ----------
+# Group is intentionally omitted so systemd uses the user's primary group.
+# Needs libpcap on the Pi:  sudo apt-get install -y libpcap0.8
+#
+# Caps are delivered via AmbientCapabilities so they're INHERITED by child processes
+# (the app shells out to 'tc' to shape traffic, and tc needs CAP_NET_ADMIN too).
+# IMPORTANT: do NOT run `setcap` on the NetControl binary. File capabilities clear the
+# ambient set at exec (capabilities(7)), so tc would lose CAP_NET_ADMIN and every
+# shaping command fails with "Operation not permitted". deploy.ps1 strips file caps.
+User=__NC_USER__
+AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+
+# --- Display (NetControl is an Avalonia GUI app, so it needs one) ------------------
+# Desktop Pi: attach to the logged-in X session on :0. %U expands to the user's UID.
+Environment=DISPLAY=:0
+Environment=XDG_RUNTIME_DIR=/run/user/%U
+Environment=XAUTHORITY=/home/__NC_USER__/.Xauthority
+# Lets Avalonia reach the user session bus (removes the benign [DBUS] warning).
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/%U/bus
+# Headless Pi: deploy.ps1 -Headless rewrites ExecStart to use xvfb-run and switches
+# the install target to multi-user.target (you won't see the UI without VNC).
+
+[Install]
+WantedBy=graphical.target

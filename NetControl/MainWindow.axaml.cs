@@ -146,13 +146,108 @@ namespace NetControl
             {
                 SetStatus("Warning: Superuser privileges or CAP_NET_RAW required.", "warning");
             }
+
+            // Scan the network and begin ARP shaping automatically once the window is up.
+            Opened += OnWindowOpened;
+        }
+
+        // ── Automatic start (scan → spoof) on launch ──
+
+        private bool _autoStarted;
+
+        private async void OnWindowOpened(object sender, EventArgs e)
+        {
+            if (_autoStarted) return;
+            _autoStarted = true;
+            await RunAutoStartSequenceAsync();
+        }
+
+        /// <summary>
+        /// Launch flow: pick the active interface, scan for devices, then — once the
+        /// gateway MAC is discovered and we actually hold capture privileges — begin
+        /// ARP interception/shaping. Any missing precondition stops at scan-only and
+        /// explains why, rather than failing silently. Works identically on Windows and Linux.
+        /// </summary>
+        private async Task RunAutoStartSequenceAsync()
+        {
+            try
+            {
+                var combo = this.FindControl<ComboBox>("NetInterfacesBox");
+                if (!(combo?.SelectedItem is LibPcapLiveDevice))
+                {
+                    SetStatus("Auto-start: no usable network interface detected.", "warning");
+                    return;
+                }
+
+                SetStatus("Auto-start: scanning the network…", "info");
+                await StartScanAsync();
+
+                if (_engine == null)
+                {
+                    SetStatus("Auto-start: scan did not initialize; start it manually.", "warning");
+                    return;
+                }
+
+                // Shaping requires raw capture; without it we stay in discovery-only mode.
+                if (!PrivilegeDetector.HasCaptureCapabilities())
+                {
+                    SetStatus("Auto-start: scanning only — elevate (admin / sudo / CAP_NET_RAW) to enable ARP spoof.", "warning");
+                    return;
+                }
+
+                SetStatus("Auto-start: waiting for gateway discovery…", "info");
+                bool ready = await WaitForRouterMacAsync(TimeSpan.FromSeconds(15));
+                if (!ready)
+                {
+                    SetStatus("Auto-start: gateway not found yet — press START ARP SPOOF once it appears.", "warning");
+                    return;
+                }
+
+                await StartSpoofAsync();
+            }
+            catch (Exception ex)
+            {
+                SetStatus($"Auto-start error: {ex.Message}", "error");
+                Console.WriteLine($"[AUTOSTART ERROR] {ex}");
+            }
+        }
+
+        /// <summary>Polls (on the UI thread) for the gateway MAC up to a bounded timeout.</summary>
+        private async Task<bool> WaitForRouterMacAsync(TimeSpan timeout)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.Elapsed < timeout)
+            {
+                if (_engine?.RouterMac != null) return true;
+                await Task.Delay(300);
+            }
+            return _engine?.RouterMac != null;
         }
 
         // ── Compact live monitor window ──
 
         public void OnMonitorClick(object sender, RoutedEventArgs e)
         {
-            OpenMonitor();
+            ToggleMonitor();
+        }
+
+        /// <summary>Opens the monitor widget if closed, closes it if open.</summary>
+        private void ToggleMonitor()
+        {
+            Dispatcher.UIThread.InvokeAsync(() =>
+            {
+                if (_monitorWindow == null) OpenMonitor();
+                else _monitorWindow.Close(); // Closed handler nulls the field and resets labels
+            });
+        }
+
+        /// <summary>Reflects the monitor's open/closed state on the button and tray item.</summary>
+        private void UpdateMonitorToggleLabels()
+        {
+            bool open = _monitorWindow != null;
+            var label = this.FindControl<TextBlock>("BtnMonitorText");
+            if (label != null) label.Text = open ? "Hide Monitor" : "Monitor";
+            if (_monitorMenuItem != null) _monitorMenuItem.Header = open ? "Hide monitor" : "Open monitor";
         }
 
         public void OnMonitorAllChanged(object sender, RoutedEventArgs e)
@@ -171,8 +266,9 @@ namespace NetControl
                 if (_monitorWindow == null)
                 {
                     _monitorWindow = new MonitorWindow(DetectedPCs);
-                    _monitorWindow.Closed += (s, args) => _monitorWindow = null;
+                    _monitorWindow.Closed += (s, args) => { _monitorWindow = null; UpdateMonitorToggleLabels(); };
                     _monitorWindow.Show();
+                    UpdateMonitorToggleLabels();
                 }
                 else
                 {
@@ -184,6 +280,7 @@ namespace NetControl
         // ── System tray / run in background ──
 
         private TrayIcon _trayIcon;
+        private NativeMenuItem _monitorMenuItem;
 
         private void SetupTrayIcon()
         {
@@ -203,9 +300,9 @@ namespace NetControl
                 showItem.Click += (s, e) => RestoreFromTray();
                 menu.Items.Add(showItem);
 
-                var monitorItem = new NativeMenuItem("Open monitor");
-                monitorItem.Click += (s, e) => OpenMonitor();
-                menu.Items.Add(monitorItem);
+                _monitorMenuItem = new NativeMenuItem("Open monitor");
+                _monitorMenuItem.Click += (s, e) => ToggleMonitor();
+                menu.Items.Add(_monitorMenuItem);
 
                 var quitItem = new NativeMenuItem("Quit");
                 quitItem.Click += (s, e) => QuitApplication();
@@ -465,6 +562,14 @@ namespace NetControl
 
         public async void OnScanClick(object sender, RoutedEventArgs e)
         {
+            await StartScanAsync();
+        }
+
+        /// <summary>Core network scan: stops any prior engine, then starts ARP discovery,
+        /// traffic monitoring and mDNS on the selected interface. Awaitable so the
+        /// auto-start sequence can chain spoofing after it completes.</summary>
+        private async Task StartScanAsync()
+        {
             var combo = this.FindControl<ComboBox>("NetInterfacesBox");
             var device = combo?.SelectedItem as LibPcapLiveDevice;
             if (device == null)
@@ -593,6 +698,16 @@ namespace NetControl
 
         public async void OnSpoofClick(object sender, RoutedEventArgs e)
         {
+            var spoofText = this.FindControl<TextBlock>("SpoofButtonText");
+            bool isStarting = spoofText?.Text?.Contains("START") == true;
+            if (isStarting) await StartSpoofAsync();
+            else await StopSpoofAsync();
+        }
+
+        /// <summary>Begins ARP interception/shaping. Awaitable so auto-start can chain it
+        /// after discovery; shared by the button handler and the launch sequence.</summary>
+        private async Task StartSpoofAsync()
+        {
             if (!PrivilegeDetector.HasCaptureCapabilities())
             {
                 SetStatus("Cannot start spoof: superuser (root/admin) or CAP_NET_RAW required.", "error");
@@ -609,52 +724,75 @@ namespace NetControl
             var btn = this.FindControl<Button>("BtnSpoof");
             var spoofText = this.FindControl<TextBlock>("SpoofButtonText");
             var spoofIcon = this.FindControl<Avalonia.Controls.PathIcon>("SpoofButtonIcon");
-            if (btn == null) return;
-            btn.IsEnabled = false;
 
+            if (btn != null) btn.IsEnabled = false;
             try
             {
-                bool isStarting = spoofText?.Text?.Contains("START") == true;
-
-                if (isStarting)
+                if (_engine.RouterMac == null)
                 {
-                    if (_engine.RouterMac == null)
-                    {
-                        SetStatus("Router MAC not detected. Scan again.", "error");
-                        return;
-                    }
+                    SetStatus("Router MAC not detected. Scan again.", "error");
+                    return;
+                }
 
-                    await Task.Run(() => _engine.StartSpoofing());
+                await Task.Run(() => _engine.StartSpoofing());
 
+                if (btn != null)
+                {
                     btn.Classes.Clear();
                     btn.Classes.Add("active-stop");
-                    if (spoofText != null) spoofText.Text = "STOP SPOOF";
-                    if (spoofIcon != null && Application.Current?.Resources.TryGetResource("IconStopCircle", null, out var stopGeom) == true)
-                    {
-                        spoofIcon.Data = stopGeom as Geometry;
-                    }
-
-                    SetStatus("ARP Spoof active — intercepting traffic.", "error");
                 }
-                else
+                if (spoofText != null) spoofText.Text = "STOP SPOOF";
+                if (spoofIcon != null && Application.Current?.Resources.TryGetResource("IconStopCircle", null, out var stopGeom) == true)
                 {
-                    SetStatus("Stopping spoof and restoring network tables...", "warning");
-                    await Task.Run(() => _engine.StopSpoofing());
-
-                    btn.Classes.Clear();
-                    btn.Classes.Add("danger");
-                    if (spoofText != null) spoofText.Text = "START ARP SPOOF";
-                    if (spoofIcon != null && Application.Current?.Resources.TryGetResource("IconZap", null, out var zapGeom) == true)
-                    {
-                        spoofIcon.Data = zapGeom as Geometry;
-                    }
-
-                    SetStatus("Spoof stopped. Network restored.", "success");
+                    spoofIcon.Data = stopGeom as Geometry;
                 }
+
+                // On the managed (Windows) throttler, limiting relies on the userland
+                // forwarder. If its capture handle couldn't open (some Wi-Fi adapters),
+                // redirect fails open — say so rather than silently not throttling.
+                bool managed = _engine.BandwidthThrottler is NetControl.Throttling.TokenBucketThrottler;
+                if (managed && !_engine.ForwardingActive)
+                    SetStatus("ARP Spoof active — but forwarding is unavailable on this adapter; limits won't apply (devices stay online).", "warning");
+                else
+                    SetStatus("ARP Spoof active — intercepting and shaping traffic.", "error");
             }
             finally
             {
-                btn.IsEnabled = true;
+                if (btn != null) btn.IsEnabled = true;
+            }
+        }
+
+        /// <summary>Stops ARP spoofing and restores the network, resetting the button state.</summary>
+        private async Task StopSpoofAsync()
+        {
+            if (_engine == null) return;
+
+            var btn = this.FindControl<Button>("BtnSpoof");
+            var spoofText = this.FindControl<TextBlock>("SpoofButtonText");
+            var spoofIcon = this.FindControl<Avalonia.Controls.PathIcon>("SpoofButtonIcon");
+
+            if (btn != null) btn.IsEnabled = false;
+            try
+            {
+                SetStatus("Stopping spoof and restoring network tables...", "warning");
+                await Task.Run(() => _engine.StopSpoofing());
+
+                if (btn != null)
+                {
+                    btn.Classes.Clear();
+                    btn.Classes.Add("danger");
+                }
+                if (spoofText != null) spoofText.Text = "START ARP SPOOF";
+                if (spoofIcon != null && Application.Current?.Resources.TryGetResource("IconZap", null, out var zapGeom) == true)
+                {
+                    spoofIcon.Data = zapGeom as Geometry;
+                }
+
+                SetStatus("Spoof stopped. Network restored.", "success");
+            }
+            finally
+            {
+                if (btn != null) btn.IsEnabled = true;
             }
         }
 

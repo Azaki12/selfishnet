@@ -4,6 +4,7 @@
         Title="NetControl Monitor"
         Width="340" Height="440"
         MinWidth="260" MinHeight="220"
+        CanResize="True"
         SystemDecorations="None"
         Topmost="True"
         ShowInTaskbar="False"
@@ -93,9 +94,20 @@
 
             <!-- Footer -->
             <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}" Padding="10,6">
-                <TextBlock Text="Drag the header to move · Always on top"
-                           FontSize="9.5" Foreground="{StaticResource TextMutedBrush}"
-                           HorizontalAlignment="Center"/>
+                <Grid ColumnDefinitions="*, Auto">
+                    <TextBlock Grid.Column="0" Text="Drag header to move · corner to resize"
+                               FontSize="9.5" Foreground="{StaticResource TextMutedBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    <!-- Resize grip (frameless windows have no native border handle) -->
+                    <Border Grid.Column="1" Name="ResizeGrip" Width="16" Height="16"
+                            Background="Transparent" Cursor="BottomRightCorner"
+                            HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                            PointerPressed="OnResizePressed"
+                            ToolTip.Tip="Drag to resize">
+                        <Path Data="M 16,0 L 16,16 L 0,16 Z"
+                              Fill="{StaticResource TextMutedBrush}" Opacity="0.55"/>
+                    </Border>
+                </Grid>
             </Border>
         </Grid>
     </Border>

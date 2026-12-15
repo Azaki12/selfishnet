@@ -27,6 +27,7 @@ namespace NetControl
     public class DeviceSettingsStore
     {
         private readonly string _path;
+        private readonly string _keyPath;
         private readonly object _lock = new();
         private Dictionary<string, DeviceSetting> _map = new(StringComparer.OrdinalIgnoreCase);
 
@@ -35,6 +36,8 @@ namespace NetControl
         public DeviceSettingsStore(string path)
         {
             _path = path;
+            string dir = Path.GetDirectoryName(path);
+            _keyPath = string.IsNullOrEmpty(dir) ? "devices.key" : Path.Combine(dir, "devices.key");
             Load();
         }
 
@@ -80,13 +83,18 @@ namespace NetControl
         {
             try
             {
-                if (!File.Exists(_path)) return;
-                string json = File.ReadAllText(_path);
+                string json = SecureFile.ReadAllText(_path, _keyPath, out bool legacyPlaintext);
+                if (json == null) return;
+
                 var loaded = JsonSerializer.Deserialize<Dictionary<string, DeviceSetting>>(json);
                 if (loaded != null)
                 {
                     _map = new Dictionary<string, DeviceSetting>(loaded, StringComparer.OrdinalIgnoreCase);
                 }
+
+                // Upgrade any pre-encryption plaintext file to the encrypted format immediately,
+                // so the plaintext copy never lingers on disk.
+                if (legacyPlaintext) Save();
             }
             catch (Exception ex)
             {
@@ -100,10 +108,8 @@ namespace NetControl
             {
                 lock (_lock)
                 {
-                    string dir = Path.GetDirectoryName(_path);
-                    if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
                     string json = JsonSerializer.Serialize(_map, JsonOptions);
-                    File.WriteAllText(_path, json);
+                    SecureFile.WriteAllText(_path, _keyPath, json);
                 }
             }
             catch (Exception ex)

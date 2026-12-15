@@ -25,7 +25,14 @@ namespace NetControl
         // TokenBucketThrottler, i.e. Windows) so that redirected traffic is actually
         // relayed and metered instead of relying on OS IP forwarding.
         private ForwardingShaper _forwardingShaper;
-        private LibPcapLiveDevice _shaperDevice;
+
+        /// <summary>
+        /// True when userland forward-and-shape is live: a managed throttler is in use, the
+        /// shaper is constructed, and the traffic-monitor capture loop (which drives
+        /// forwarding) is running. When false on the managed path, redirect must fail open —
+        /// a device is left un-poisoned rather than black-holed.
+        /// </summary>
+        public bool ForwardingActive => _forwardingShaper != null && _isMonitoringTraffic;
 
         private volatile bool _monitorAll;
         /// <summary>
@@ -452,33 +459,23 @@ namespace NetControl
             if (_bandwidthThrottler is not TokenBucketThrottler tokenThrottler) return;
             if (LocalMac == null || RouterMac == null) return;
 
-            try
-            {
-                _shaperDevice = new LibPcapLiveDevice(_device.Interface);
-                _shaperDevice.Open(DeviceModes.Promiscuous, 100);
+            // The shaper owns no capture handle: forwarding is driven by the traffic-monitor
+            // loop (shared "ip" handle) and re-injected via the serialized _device send path.
+            // Opening a separate third handle is what Wi-Fi drivers reject, which previously
+            // left redirected traffic black-holed (looked like a block). Ensure the traffic
+            // monitor is running so the forwarder has frames to relay.
+            _forwardingShaper = new ForwardingShaper(null, tokenThrottler);
+            if (!_isMonitoringTraffic) StartTrafficMonitor();
 
-                // Only frames redirected to us, excluding our own re-injected frames.
-                string localMacStr = FormatMac(LocalMac);
-                _shaperDevice.Filter = $"ip and ether dst {localMacStr} and not ether src {localMacStr}";
-
-                _forwardingShaper = new ForwardingShaper(_shaperDevice, tokenThrottler);
-                _forwardingShaper.Start(() => BuildRelayState(LocalMac, RouterMac, _pcList.Devices, _monitorAll));
-                Console.WriteLine("[INFO] Forwarding shaper active (managed throttler).");
-            }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[SHAPER] Failed to start forwarding shaper: {ex.Message}");
-                StopForwardingShaper();
-            }
+            if (ForwardingActive)
+                Console.WriteLine("[INFO] Forwarding shaper active (managed throttler, shared handle).");
+            else
+                Console.WriteLine("[SHAPER] Traffic capture unavailable; forwarding inactive — redirect will fail open.");
         }
 
         private void StopForwardingShaper()
         {
-            try { _forwardingShaper?.Stop(); } catch { }
             _forwardingShaper = null;
-
-            try { _shaperDevice?.Close(); } catch { }
-            _shaperDevice = null;
         }
 
         /// <summary>
@@ -514,11 +511,6 @@ namespace NetControl
             return state;
         }
 
-        private static string FormatMac(byte[] mac)
-        {
-            return string.Join(":", Array.ConvertAll(mac, b => b.ToString("x2")));
-        }
-
         private void SpoofLoop()
         {
             // Dead MAC used to block devices — packets sent here go nowhere
@@ -530,6 +522,13 @@ namespace NetControl
                 {
                     IReadOnlyList<PC> snapshot = _pcList.Devices;
                     HashSet<IPAddress> currentSpoofedThisCycle = new();
+
+                    // On the managed (userland) throttler, redirecting a device is only safe
+                    // once the forwarder is live — otherwise its traffic would arrive at us
+                    // with nothing to relay it (a silent block). On kernel-shaper platforms
+                    // the OS forwards, so redirect is always safe.
+                    bool managedThrottler = _bandwidthThrottler is TokenBucketThrottler;
+                    bool canRedirect = !managedThrottler || ForwardingActive;
 
                     for (int i = 0; i < snapshot.Count; i++)
                     {
@@ -552,6 +551,15 @@ namespace NetControl
                         }
                         else if (target.Redirect || _monitorAll)
                         {
+                            if (!canRedirect)
+                            {
+                                // Fail open: forwarding substrate is down, so leave this
+                                // device on its real gateway at full speed instead of
+                                // black-holing it. Drop any stale limit from a prior cycle.
+                                _bandwidthThrottler?.RemoveLimit(target.Ip);
+                                continue;
+                            }
+
                             currentSpoofedThisCycle.Add(target.Ip);
 
                             if (target.DownloadLimitKb > 0 || target.UploadLimitKb > 0)
@@ -739,6 +747,15 @@ namespace NetControl
                         }
                     }
 
+                    // Build the forwarding snapshot once per cycle (fresh enough; the shaper's
+                    // own loop guard prevents re-forwarding our re-injected frames). Only while
+                    // spoofing, on the managed throttler. This loop doubles as the userland
+                    // forwarder so no extra capture handle is needed (Wi-Fi-friendly).
+                    ForwardingShaper shaper = _forwardingShaper;
+                    RelayState relayState = (shaper != null && _isSpoofing)
+                        ? BuildRelayState(LocalMac, RouterMac, snapshot, _monitorAll)
+                        : null;
+
                     // Capture using high-precision Stopwatch timing (1000 ms target window)
                     long startTicks = Stopwatch.GetTimestamp();
                     while (_isMonitoringTraffic && Stopwatch.GetElapsedTime(startTicks).TotalMilliseconds < 1000)
@@ -752,6 +769,14 @@ namespace NetControl
 
                         // Check for IPv4 packet (EtherType 0x0800)
                         if (raw[12] != 0x08 || raw[13] != 0x00) continue;
+
+                        // Forward-and-shape redirected frames: re-inject allowed ones to their
+                        // real next hop, drop over-budget ones (the throttle). The re-injected
+                        // copy is what the counters below measure, so goodput stays accurate.
+                        if (relayState != null && shaper.TryProcess(raw, relayState, out byte[] fwdFrame))
+                        {
+                            SendPacketLocked(fwdFrame);
+                        }
 
                         uint srcIpUint = (uint)((raw[26] << 24) | (raw[27] << 16) | (raw[28] << 8) | raw[29]);
                         uint dstIpUint = (uint)((raw[30] << 24) | (raw[31] << 16) | (raw[32] << 8) | raw[33]);

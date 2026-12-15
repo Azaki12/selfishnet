@@ -54,8 +54,10 @@ namespace NetControl.Throttling
             string ipStr = ip.ToString();
             lock (_lock)
             {
+                bool isNewClass = false;
                 int classId = _activeClassIds.GetOrAdd(ipStr, _ =>
                 {
+                    isNewClass = true;
                     int id = _nextClassId;
                     _nextClassId = (_nextClassId + 1) % 9000 + 10;
                     return id;
@@ -64,14 +66,25 @@ namespace NetControl.Throttling
                 // Convert KB/s to kbit/s (1 KB/s = 8 kbit/s)
                 int rateKbit = Math.Max(8, limitKbps * 8);
 
-                // Create or replace HTB class with specified bandwidth rate and ceiling
+                // Create or replace the HTB class. Done on every call so a changed cap
+                // takes effect immediately; the IP->class mapping is stable so the
+                // filters below don't need re-adding when only the rate changes.
                 ExecuteTc($"class replace dev {InterfaceName} parent 1: classid 1:{classId} htb rate {rateKbit}kbit ceil {rateKbit}kbit");
 
-                // Filter traffic directed to the victim IP
-                ExecuteTc($"filter replace dev {InterfaceName} protocol ip parent 1: prio 1 handle {classId} u32 match ip dst {ipStr} flowid 1:{classId}");
-
-                // Filter traffic coming from the victim IP
-                ExecuteTc($"filter replace dev {InterfaceName} protocol ip parent 1: prio 1 handle {classId + 10000} u32 match ip src {ipStr} flowid 1:{classId}");
+                // Point this device's traffic (both directions) at its class. We key the
+                // filters on a per-device priority band rather than a u32 handle: a u32
+                // filter handle must be in htid:hash:node form (e.g. 800::1), so passing a
+                // plain integer like `handle 65` is rejected with "Illegal filter ID" and
+                // no filter is installed. Install once when the class is first created
+                // (delete the band first to clear any stale rule), so repeated SetLimit
+                // calls from the spoof loop don't churn or stack duplicate filters.
+                if (isNewClass)
+                {
+                    int prio = classId; // 10..9009, a valid tc priority and unique per device
+                    ExecuteTc($"filter del dev {InterfaceName} protocol ip parent 1: prio {prio}", ignoreErrors: true);
+                    ExecuteTc($"filter add dev {InterfaceName} protocol ip parent 1: prio {prio} u32 match ip dst {ipStr} flowid 1:{classId}");
+                    ExecuteTc($"filter add dev {InterfaceName} protocol ip parent 1: prio {prio} u32 match ip src {ipStr} flowid 1:{classId}");
+                }
             }
         }
 
@@ -84,8 +97,10 @@ namespace NetControl.Throttling
             {
                 if (_activeClassIds.TryRemove(ipStr, out int classId))
                 {
-                    ExecuteTc($"filter del dev {InterfaceName} protocol ip parent 1: prio 1 handle {classId} u32", ignoreErrors: true);
-                    ExecuteTc($"filter del dev {InterfaceName} protocol ip parent 1: prio 1 handle {classId + 10000} u32", ignoreErrors: true);
+                    // Remove this device's whole priority band (both dst and src filters),
+                    // then its class. Must drop the filters first so nothing still points
+                    // at the class when we delete it.
+                    ExecuteTc($"filter del dev {InterfaceName} protocol ip parent 1: prio {classId}", ignoreErrors: true);
                     ExecuteTc($"class del dev {InterfaceName} parent 1: classid 1:{classId}", ignoreErrors: true);
                 }
             }

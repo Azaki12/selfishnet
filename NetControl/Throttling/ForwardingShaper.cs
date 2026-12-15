@@ -1,9 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Net;
-using System.Threading;
-using SharpPcap;
 using SharpPcap.LibPcap;
 
 namespace NetControl.Throttling
@@ -24,22 +21,27 @@ namespace NetControl.Throttling
     /// <summary>
     /// Userland forward-and-shape engine. While ARP spoofing is active on a platform that
     /// uses the managed <see cref="TokenBucketThrottler"/> (Windows), redirected devices'
-    /// frames arrive at our NIC. This component relays each such frame to its real next hop
-    /// at layer 2, metering it through the per-direction token bucket: frames that fit the
-    /// rate are re-injected, frames that exceed it are dropped so the sender backs off.
-    /// A redirected device with no limit is forwarded at full speed (never blocked here).
+    /// frames arrive at our NIC. This component decides, per captured frame, whether to
+    /// re-inject it to its real next hop (metering it through the per-direction token
+    /// bucket) or to drop it so the sender backs off. A redirected device with no limit is
+    /// forwarded at full speed (never blocked here).
+    ///
+    /// It owns no capture handle of its own: the caller drives it from an existing capture
+    /// loop and sends the rewritten frame on an existing send path. This keeps the number of
+    /// concurrent pcap handles on the adapter low — important on Wi-Fi drivers, which often
+    /// reject a third simultaneous handle and would otherwise leave redirected traffic
+    /// black-holed (indistinguishable from a block).
     /// </summary>
-    public sealed class ForwardingShaper : IDisposable
+    public sealed class ForwardingShaper
     {
-        private readonly LibPcapLiveDevice _device;
         private readonly TokenBucketThrottler _throttler;
 
-        private volatile bool _running;
-        private Thread _thread;
-
+        /// <summary>
+        /// The <paramref name="device"/> parameter is retained for source compatibility but
+        /// is no longer used — the shaper does not open or own a capture handle.
+        /// </summary>
         public ForwardingShaper(LibPcapLiveDevice device, TokenBucketThrottler throttler)
         {
-            _device = device;
             _throttler = throttler;
         }
 
@@ -90,65 +92,6 @@ namespace NetControl.Throttling
             return true;
         }
 
-        public void Start(Func<RelayState> getState)
-        {
-            if (_running || _device == null || getState == null) return;
-            _running = true;
-            _thread = new Thread(() => CaptureLoop(getState)) { IsBackground = true };
-            _thread.Start();
-            Console.WriteLine("[SHAPER] Forwarding shaper started.");
-        }
-
-        public void Stop()
-        {
-            if (!_running) return;
-            _running = false;
-            _thread?.Join(TimeSpan.FromSeconds(3));
-            _thread = null;
-            Console.WriteLine("[SHAPER] Forwarding shaper stopped.");
-        }
-
-        private void CaptureLoop(Func<RelayState> getState)
-        {
-            RelayState state = SafeGetState(getState);
-            long lastRefresh = Stopwatch.GetTimestamp();
-
-            try
-            {
-                while (_running)
-                {
-                    // Refresh the managed-device snapshot at most every 500 ms.
-                    if (Stopwatch.GetElapsedTime(lastRefresh).TotalMilliseconds >= 500)
-                    {
-                        state = SafeGetState(getState) ?? state;
-                        lastRefresh = Stopwatch.GetTimestamp();
-                    }
-
-                    var status = _device.GetNextPacket(out PacketCapture pCapture);
-                    if (status != GetPacketStatus.PacketRead) continue;
-
-                    var raw = pCapture.GetPacket()?.Data;
-                    if (raw == null) continue;
-
-                    if (TryProcess(raw, state, out byte[] outFrame))
-                    {
-                        try { _device.SendPacket(outFrame); }
-                        catch (Exception ex) { Console.WriteLine($"[SHAPER SEND ERROR] {ex.Message}"); }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (_running) Console.WriteLine($"[SHAPER ERROR] {ex.Message}");
-            }
-        }
-
-        private static RelayState SafeGetState(Func<RelayState> getState)
-        {
-            try { return getState(); }
-            catch { return null; }
-        }
-
         private static IPAddress UintToIp(uint value)
         {
             return new IPAddress(new byte[]
@@ -158,11 +101,6 @@ namespace NetControl.Throttling
                 (byte)(value >> 8),
                 (byte)value
             });
-        }
-
-        public void Dispose()
-        {
-            Stop();
         }
     }
 }

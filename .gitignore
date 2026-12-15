@@ -14,6 +14,7 @@
 *.testsettings
 dist/
 publish_*.sh
+deploy/_build/
 
 ## --- IDEs & Editores ---
 # Visual Studio Code
