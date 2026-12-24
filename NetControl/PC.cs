@@ -18,19 +18,12 @@ namespace NetControl
         /// <summary>
         /// Formatted colon-delimited MAC address (e.g. "74:D8:3E:6E:1B:C6") for tabular readability.
         /// </summary>
-        public string MacFormatted
-        {
-            get
-            {
-                if (Mac == null) return "—";
-                string macStr = Mac.ToString();
-                if (macStr.Length == 12)
-                {
-                    return $"{macStr[0..2]}:{macStr[2..4]}:{macStr[4..6]}:{macStr[6..8]}:{macStr[8..10]}:{macStr[10..12]}";
-                }
-                return macStr;
-            }
-        }
+        public string MacFormatted => Mac == null ? "—" : FormatMac(Mac.ToString());
+
+        /// <summary>Turns bare hex ("74D83E6E1BC6") into colon-delimited form.</summary>
+        public static string FormatMac(string macStr) => macStr.Length == 12
+            ? $"{macStr[0..2]}:{macStr[2..4]}:{macStr[4..6]}:{macStr[6..8]}:{macStr[8..10]}:{macStr[10..12]}"
+            : macStr;
 
         // ── Core network properties ──
 
@@ -114,6 +107,10 @@ namespace NetControl
         }
 
         public string CategoryName => _deviceCategory != DeviceType.Unknown ? _deviceCategory.ToString() : "Device";
+
+        /// <summary>False while <see cref="DeviceLabel"/> has nothing better to show than the MAC.</summary>
+        public bool IsIdentified => IsLocalPc || HasCustomName || !string.IsNullOrEmpty(_vendor) ||
+                                    !string.IsNullOrEmpty(_hostname) || _deviceCategory != DeviceType.Unknown;
 
         /// <summary>
         /// Computed display label for UI: combines device type, vendor, and hostname.

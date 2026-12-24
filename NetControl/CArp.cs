@@ -46,6 +46,14 @@ namespace NetControl
             set => _monitorAll = value;
         }
 
+        public bool IsSpoofing => _isSpoofing;
+
+        /// <summary>
+        /// Called about once a second per device with the bytes it received and sent. Runs on the
+        /// capture thread, which also forwards packets, so the handler must return immediately.
+        /// </summary>
+        public Action<PC, long, long> TrafficMeasured { get; set; }
+
         public IBandwidthThrottler BandwidthThrottler => _bandwidthThrottler;
 
         private PcList _pcList;
@@ -815,6 +823,7 @@ namespace NetControl
                         // Accumulate real goodput into the all-time data counter
                         // (auto-blocks the device if it reaches its data budget).
                         pc.RegisterTrafficBytes(rxBytes + txBytes);
+                        TrafficMeasured?.Invoke(pc, rxBytes, txBytes);
 
                         double measuredDownKbps = (rxBytes / 1024.0) / elapsedSeconds;
                         double measuredUpKbps = (txBytes / 1024.0) / elapsedSeconds;

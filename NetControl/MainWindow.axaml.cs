@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using NetControl.Usage;
 using SharpPcap.LibPcap;
 using System;
 using System.Collections.ObjectModel;
@@ -23,18 +24,21 @@ namespace NetControl
         public ObservableCollection<PC> DetectedPCs { get; set; }
 
         // Per-device persisted preferences (custom name, caps, Limit/Block), keyed by MAC.
-        private readonly DeviceSettingsStore _settingsStore = DeviceSettingsStore.CreateDefault();
+        private readonly DeviceSettingsStore _settingsStore;
+        private readonly AppSettingsStore _appSettings;
+        private readonly UsageHistoryStore _usageHistory;
         private readonly HashSet<PC> _settingsApplied = new();
         private bool _applyingSettings;
 
         // Compact always-on-top live monitor (single instance).
         private MonitorWindow _monitorWindow;
 
+        // Usage dashboard (single instance).
+        private UsageWindow _usageWindow;
+
         // Periodically flushes accumulated per-device data usage to disk.
         private DispatcherTimer _saveTimer;
 
-        // Desired "monitor all" state, re-applied to each new engine on scan.
-        private bool _monitorAllDesired;
 
         // ── Dashboard Metrics Properties ──
 
@@ -101,8 +105,18 @@ namespace NetControl
             set { if (_isDisclaimerVisible != value) { _isDisclaimerVisible = value; OnPropertyChanged(); } }
         }
 
-        public MainWindow()
+        public MainWindow() : this(DeviceSettingsStore.DefaultDirectory, autoStart: true)
         {
+        }
+
+        /// <param name="dataDir">Folder for the app's encrypted files.</param>
+        /// <param name="autoStart">Whether to scan and start shaping once the window is up.</param>
+        public MainWindow(string dataDir, bool autoStart)
+        {
+            _settingsStore = new DeviceSettingsStore(System.IO.Path.Combine(dataDir, "devices.json"));
+            _appSettings = new AppSettingsStore(dataDir);
+            _usageHistory = new UsageHistoryStore(dataDir);
+
             InitializeComponent();
             DataContext = this;
 
@@ -121,8 +135,12 @@ namespace NetControl
             var listBox = this.FindControl<ListBox>("PcListBox");
             if (listBox != null)
             {
-                listBox.ItemsSource = DetectedPCs;
+                listBox.ItemsSource = _visiblePcs;
+                SetupListOrdering(listBox);
             }
+
+            var monitorAll = this.FindControl<CheckBox>("MonitorAllCheck");
+            if (monitorAll != null) monitorAll.IsChecked = _appSettings.MonitorAllDevices;
 
             AppDomain.CurrentDomain.ProcessExit += (s, e) => Cleanup();
 
@@ -139,8 +157,16 @@ namespace NetControl
             SetupTrayIcon();
 
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
-            _saveTimer.Tick += (s, e) => SaveAllDeviceSettings();
+            _saveTimer.Tick += (s, e) =>
+            {
+                SaveAllDeviceSettings();
+                Task.Run(SaveUsageHistory);
+            };
             _saveTimer.Start();
+
+            // Read the history in the background, so the dashboard opens without a wait.
+            DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+            Task.Run(() => _usageHistory.Query(today.AddDays(-UsageHistoryStore.KeepDays), today));
 
             if (IsElevationWarningVisible)
             {
@@ -148,7 +174,7 @@ namespace NetControl
             }
 
             // Scan the network and begin ARP shaping automatically once the window is up.
-            Opened += OnWindowOpened;
+            if (autoStart) Opened += OnWindowOpened;
         }
 
         // ── Automatic start (scan → spoof) on launch ──
@@ -254,8 +280,100 @@ namespace NetControl
         {
             if (sender is CheckBox cb)
             {
-                _monitorAllDesired = cb.IsChecked == true;
-                if (_engine != null) _engine.MonitorAllDevices = _monitorAllDesired;
+                _appSettings.MonitorAllDevices = cb.IsChecked == true;
+                if (_engine != null) _engine.MonitorAllDevices = _appSettings.MonitorAllDevices;
+            }
+        }
+
+        // ── Usage dashboard ──
+
+        public void OnUsageClick(object sender, RoutedEventArgs e)
+        {
+            if (_usageWindow != null)
+            {
+                _usageWindow.Activate();
+                return;
+            }
+
+            _usageWindow = new UsageWindow(_usageHistory, KnownNameOf,
+                isCounting: () => _engine?.IsSpoofing == true,
+                isCountingAll: () => _appSettings.MonitorAllDevices);
+            _usageWindow.CountAllRequested += () =>
+            {
+                var check = this.FindControl<CheckBox>("MonitorAllCheck");
+                if (check != null) check.IsChecked = true;
+            };
+            _usageWindow.Closed += (s, args) => _usageWindow = null;
+            _usageWindow.Show();
+        }
+
+        /// <summary>Current name for a MAC, or null to use the name remembered in the history.</summary>
+        private string KnownNameOf(string macKey)
+        {
+            PC live = DetectedPCs.FirstOrDefault(p => DeviceSettingsStore.NormalizeMac(p.Mac) == macKey);
+            if (live?.IsIdentified == true) return live.DeviceLabel;
+            return _settingsStore.TryGet(macKey, out DeviceSetting saved) ? saved.CustomName : null;
+        }
+
+        private DateOnly _prunedOn;
+
+        private void SaveUsageHistory()
+        {
+            _usageHistory.Flush();
+            DateOnly today = DateOnly.FromDateTime(DateTime.Now);
+            if (_prunedOn == today) return;
+            _prunedOn = today;
+            _usageHistory.Prune(today);
+        }
+
+        // ── Sorting and filtering ──
+
+        // What the list shows: DetectedPCs after filtering and sorting.
+        private readonly ObservableCollection<PC> _visiblePcs = new();
+        private DeviceSortKey _sortKey = DeviceSortKey.None;
+        private bool _sortDescending;
+        private DispatcherTimer _orderTimer;
+        private DateTime _lastListActivity;
+
+        private void SetupListOrdering(ListBox list)
+        {
+            // Rows must not move under the pointer or while a value is being typed.
+            void Touched(object s, RoutedEventArgs e) => _lastListActivity = DateTime.UtcNow;
+            list.AddHandler(PointerMovedEvent, Touched, RoutingStrategies.Tunnel);
+            list.AddHandler(PointerPressedEvent, Touched, RoutingStrategies.Tunnel);
+            list.AddHandler(PointerWheelChangedEvent, Touched, RoutingStrategies.Tunnel);
+            list.AddHandler(KeyDownEvent, Touched, RoutingStrategies.Tunnel);
+
+            _orderTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+            _orderTimer.Tick += (s, e) => RefreshDeviceList(userAsked: false);
+            _orderTimer.Start();
+        }
+
+        public void OnSortClick(object sender, RoutedEventArgs e)
+        {
+            if (sender is not SortButton button || !Enum.TryParse(button.Key, out DeviceSortKey key)) return;
+            _sortDescending = key == _sortKey ? !_sortDescending : button.DescendingFirst;
+            _sortKey = key;
+            button.MarkOnly(_sortDescending);
+            RefreshDeviceList(userAsked: true);
+        }
+
+        public void OnFilterChanged(object sender, TextChangedEventArgs e) => RefreshDeviceList(userAsked: true);
+
+        private void RefreshDeviceList(bool userAsked)
+        {
+            string filter = this.FindControl<TextBox>("FilterBox")?.Text;
+            bool inUse = DateTime.UtcNow - _lastListActivity < TimeSpan.FromSeconds(8) ||
+                         DetectedPCs.Any(p => p.IsEditingName);
+            DeviceListView.Sync(_visiblePcs,
+                DeviceListView.Arrange(DetectedPCs, filter, _sortKey, _sortDescending),
+                holdOrder: inUse && !userAsked);
+
+            var noMatch = this.FindControl<TextBlock>("NoMatchText");
+            if (noMatch != null)
+            {
+                noMatch.IsVisible = DetectedPCs.Count > 0 && _visiblePcs.Count == 0;
+                noMatch.Text = $"No device matches “{filter?.Trim()}”.";
             }
         }
 
@@ -387,6 +505,7 @@ namespace NetControl
             }
 
             RecalculateDashboardMetrics();
+            RefreshDeviceList(userAsked: false);
         }
 
         private void OnPcPropertyChanged(object sender, PropertyChangedEventArgs e)
@@ -663,7 +782,8 @@ namespace NetControl
 
                 _engine = newEngine;
                 _identifierService = newIdService;
-                _engine.MonitorAllDevices = _monitorAllDesired;
+                _engine.MonitorAllDevices = _appSettings.MonitorAllDevices;
+                _engine.TrafficMeasured = (pc, down, up) => _usageHistory.Record(pc, down, up, DateTime.Now);
                 _engine.OnInterfaceDisconnected += OnEngineInterfaceDisconnected;
 
                 // Show detected network info in metadata footer
@@ -884,7 +1004,9 @@ namespace NetControl
             {
                 _saveTimer?.Stop();
                 _saveTimer = null;
+                _orderTimer?.Stop();
                 SaveAllDeviceSettings(); // persist final usage totals
+                _usageHistory.Flush();
                 if (_engine != null)
                 {
                     _engine.OnInterfaceDisconnected -= OnEngineInterfaceDisconnected;
@@ -894,6 +1016,14 @@ namespace NetControl
                 _identifierService = null;
                 _engine?.Dispose();
                 _engine = null;
+                _usageHistory.Flush(); // what was measured while shutting down
+
+                if (_usageWindow != null)
+                {
+                    var uw = _usageWindow;
+                    _usageWindow = null;
+                    uw.Close();
+                }
 
                 if (_monitorWindow != null)
                 {

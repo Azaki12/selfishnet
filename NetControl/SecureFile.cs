@@ -37,7 +37,8 @@ namespace NetControl
         /// Returns the decrypted UTF-8 text of <paramref name="path"/>, or null when the file
         /// is absent or cannot be decrypted. Sets <paramref name="legacyPlaintext"/> true when
         /// the file had no header and was read as plaintext — the caller should re-save it so
-        /// it becomes encrypted.
+        /// it becomes encrypted. A file or key that merely cannot be read right now (locked,
+        /// no permission) throws instead, so callers never mistake it for "no data".
         /// </summary>
         public static string ReadAllText(string path, string keyPath, out bool legacyPlaintext)
         {
@@ -53,11 +54,11 @@ namespace NetControl
                 return Encoding.UTF8.GetString(raw);
             }
 
+            byte[] key = LoadKey(keyPath);
+            if (key == null) return null; // key missing or unusable → cannot decrypt, fail closed
+
             try
             {
-                byte[] key = LoadKey(keyPath);
-                if (key == null) return null; // key missing → cannot decrypt, fail closed
-
                 int offset = Magic.Length;
                 if (raw.Length < offset + NonceSize + TagSize) return null;
 
@@ -75,7 +76,7 @@ namespace NetControl
                 gcm.Decrypt(nonce, cipher, tag, plain); // throws on tamper / wrong key
                 return Encoding.UTF8.GetString(plain);
             }
-            catch
+            catch (CryptographicException)
             {
                 // Wrong user, tampered, truncated or foreign file → treat as empty.
                 return null;
@@ -117,26 +118,36 @@ namespace NetControl
 
         // ── Key management ──
 
+        // Every store shares one key file; two of them must not both create it.
+        private static readonly object KeyLock = new();
+
         private static byte[] GetOrCreateKey(string keyPath)
         {
-            byte[] existing = LoadKey(keyPath);
-            if (existing != null && existing.Length == KeySize) return existing;
+            lock (KeyLock)
+            {
+                byte[] existing = LoadKey(keyPath);
+                if (existing != null) return existing;
 
-            var key = new byte[KeySize];
-            RandomNumberGenerator.Fill(key);
-            StoreKey(keyPath, key);
-            return key;
+                // Keep an unusable key instead of overwriting it: older files depend on it.
+                if (File.Exists(keyPath)) File.Move(keyPath, keyPath + ".unusable", overwrite: true);
+
+                var key = new byte[KeySize];
+                RandomNumberGenerator.Fill(key);
+                StoreKey(keyPath, key);
+                return key;
+            }
         }
 
         private static byte[] LoadKey(string keyPath)
         {
+            if (!File.Exists(keyPath)) return null;
+            byte[] stored = File.ReadAllBytes(keyPath);
             try
             {
-                if (!File.Exists(keyPath)) return null;
-                byte[] stored = File.ReadAllBytes(keyPath);
-                return OperatingSystem.IsWindows() ? DpapiUnprotect(stored) : stored;
+                byte[] key = OperatingSystem.IsWindows() ? DpapiUnprotect(stored) : stored;
+                return key.Length == KeySize ? key : null;
             }
-            catch
+            catch (CryptographicException)
             {
                 return null; // sealed for another user, corrupt, etc.
             }
@@ -148,17 +159,26 @@ namespace NetControl
             WriteFileAtomic(keyPath, toStore);
         }
 
-        /// <summary>Writes bytes via a temp file + rename, restricting both to the owner.</summary>
+        /// <summary>
+        /// Writes bytes via a temp file + rename. The temp file is owner-only from the moment it
+        /// exists and is flushed to disk first, so a power cut cannot leave an empty file behind.
+        /// </summary>
         private static void WriteFileAtomic(string path, byte[] bytes)
         {
             string dir = Path.GetDirectoryName(path);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
 
             string tmp = path + ".tmp";
-            File.WriteAllBytes(tmp, bytes);
-            RestrictToOwner(tmp);
+            var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows())
+                options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            using (var stream = new FileStream(tmp, options))
+            {
+                stream.Write(bytes, 0, bytes.Length);
+                stream.Flush(flushToDisk: true);
+            }
+            RestrictToOwner(tmp); // covers a leftover temp file created with wider permissions
             File.Move(tmp, path, overwrite: true);
-            RestrictToOwner(path);
         }
 
         private static void RestrictToOwner(string path)

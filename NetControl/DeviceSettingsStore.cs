@@ -41,14 +41,10 @@ namespace NetControl
             Load();
         }
 
-        /// <summary>Creates a store backed by %APPDATA%/NetControl/devices.json (or the OS equivalent).</summary>
-        public static DeviceSettingsStore CreateDefault()
-        {
-            string dir = Path.Combine(
-                Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-                "NetControl");
-            return new DeviceSettingsStore(Path.Combine(dir, "devices.json"));
-        }
+        /// <summary>Where the app keeps its own files: %APPDATA%/NetControl (or the OS equivalent).</summary>
+        public static string DefaultDirectory => Path.Combine(
+            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
+            "NetControl");
 
         /// <summary>Normalizes a MAC into a stable key (uppercase hex, no separators); null if absent.</summary>
         public static string NormalizeMac(PhysicalAddress mac)

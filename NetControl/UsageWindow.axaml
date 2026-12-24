@@ -1,0 +1,158 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:nc="clr-namespace:NetControl"
+        xmlns:u="clr-namespace:NetControl.Usage"
+        x:Class="NetControl.UsageWindow"
+        Title="NetControl - Usage"
+        Icon="/Assets/app_icon.ico"
+        Width="960" Height="720"
+        MinWidth="780" MinHeight="580"
+        Background="{StaticResource AppBackgroundBrush}">
+
+    <Window.Styles>
+        <!-- Period buttons -->
+        <Style Selector="Button.period">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="CornerRadius" Value="15"/>
+            <Setter Property="Padding" Value="13,6"/>
+            <Setter Property="FontSize" Value="12.5"/>
+            <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}"/>
+        </Style>
+        <Style Selector="Button.period:pointerover /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource CardBackgroundElevatedBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource TextPrimaryBrush}"/>
+        </Style>
+        <Style Selector="Button.period.active /template/ ContentPresenter">
+            <Setter Property="Background" Value="{StaticResource TextPrimaryBrush}"/>
+            <Setter Property="Foreground" Value="{StaticResource AppBackgroundBrush}"/>
+        </Style>
+        <Style Selector="CalendarDatePicker">
+            <Setter Property="Width" Value="136"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+    </Window.Styles>
+
+    <Grid RowDefinitions="Auto, Auto, Auto, *, Auto, Auto, 1.25*, Auto" Margin="24,18,24,14">
+
+        <!-- Period -->
+        <Grid Grid.Row="0" ColumnDefinitions="Auto, *, Auto">
+            <StackPanel Name="PeriodButtons" Grid.Column="0" Orientation="Horizontal" Spacing="2" Margin="-13,0,0,0">
+                <Button Classes="period" Tag="Today" Content="Today" Click="OnPeriodClick"/>
+                <Button Classes="period" Tag="Last7Days" Content="7 days" Click="OnPeriodClick"/>
+                <Button Classes="period" Tag="Last30Days" Content="30 days" Click="OnPeriodClick"/>
+                <Button Classes="period" Tag="ThisMonth" Content="This month" Click="OnPeriodClick"/>
+                <Button Classes="period" Tag="All" Content="All" Click="OnPeriodClick"/>
+            </StackPanel>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8">
+                <CalendarDatePicker Name="FromPicker" SelectedDateChanged="OnDatePicked" ToolTip.Tip="First date"/>
+                <TextBlock Text="to" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+                <CalendarDatePicker Name="ToPicker" SelectedDateChanged="OnDatePicked" ToolTip.Tip="Last date"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- Counting notice -->
+        <Border Name="NoticeBar" Grid.Row="1" IsVisible="False" Margin="0,14,0,0" Padding="12,8" CornerRadius="8"
+                Background="{StaticResource AccentWarningBgBrush}">
+            <Grid ColumnDefinitions="*, Auto">
+                <TextBlock Name="NoticeText" Grid.Column="0" FontSize="12" TextWrapping="Wrap" VerticalAlignment="Center"
+                           Foreground="{StaticResource TextPrimaryBrush}"/>
+                <Button Name="NoticeButton" Grid.Column="1" Classes="secondary" Content="Count every device" FontSize="12"
+                        Margin="12,0,0,0" Click="OnCountAllClick"/>
+            </Grid>
+        </Border>
+
+        <!-- The one big number -->
+        <Grid Grid.Row="2" ColumnDefinitions="*, Auto" Margin="0,18,0,10">
+            <StackPanel Grid.Column="0">
+                <StackPanel Orientation="Horizontal" Spacing="8" Height="28">
+                    <Button Name="BackButton" Classes="secondary" Content="‹ Back" FontSize="12" Padding="9,3" IsVisible="False"
+                            VerticalAlignment="Center" Click="OnBackClick"/>
+                    <TextBlock Name="CaptionText" FontSize="13" VerticalAlignment="Center" MaxWidth="460" TextTrimming="CharacterEllipsis"
+                               Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <Button Name="ShowAllButton" Classes="secondary" Content="Show all devices" FontSize="12" Padding="9,3" IsVisible="False"
+                            VerticalAlignment="Center" Click="OnShowAllClick"/>
+                </StackPanel>
+                <TextBlock Name="TotalText" FontSize="52" FontWeight="SemiBold" LetterSpacing="-1" LineHeight="62"
+                           Foreground="{StaticResource TextPrimaryBrush}"/>
+            </StackPanel>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="28" VerticalAlignment="Bottom" Margin="0,0,0,10">
+                <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="#2EA043" VerticalAlignment="Center"/>
+                        <TextBlock Text="Download" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                    <TextBlock Name="DownText" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <StackPanel Spacing="3">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Rectangle Width="9" Height="9" RadiusX="2" RadiusY="2" Fill="#388BFD" VerticalAlignment="Center"/>
+                        <TextBlock Text="Upload" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                    <TextBlock Name="UpText" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                </StackPanel>
+                <StackPanel Spacing="3">
+                    <TextBlock Name="BusiestLabel" FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"/>
+                    <TextBlock Name="BusiestText" FontSize="17" FontWeight="SemiBold" Foreground="{StaticResource TextPrimaryBrush}"/>
+                </StackPanel>
+            </StackPanel>
+        </Grid>
+
+        <!-- Chart -->
+        <Panel Grid.Row="3">
+            <u:UsageChart Name="Chart"/>
+            <TextBlock Name="EmptyText" IsVisible="False" FontSize="13" TextAlignment="Center" IsHitTestVisible="False"
+                       Background="{StaticResource AppBackgroundBrush}" Padding="12,6"
+                       HorizontalAlignment="Center" VerticalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}"/>
+        </Panel>
+
+        <!-- Filter -->
+        <Grid Grid.Row="4" ColumnDefinitions="Auto, *" Margin="0,12,0,8">
+            <TextBox Name="UsageFilterBox" Grid.Column="0" Width="270" Height="32" MinHeight="32" FontSize="12"
+                     VerticalContentAlignment="Center" Watermark="Filter by MAC or name" TextChanged="OnFilterChanged"/>
+            <TextBlock Name="HintText" Grid.Column="1" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center"
+                       Foreground="{StaticResource TextSecondaryBrush}"/>
+        </Grid>
+
+        <!-- Devices -->
+        <Border Grid.Row="5" BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="0,0,0,1" Padding="0,2">
+            <Grid ColumnDefinitions="*, 146, 130, 100, 96, 140" Margin="0,0,12,0">
+                <nc:SortButton Classes="sort" Grid.Column="0" Key="Name" Label="Device" Click="OnSortClick"/>
+                <nc:SortButton Classes="sort" Grid.Column="1" Key="Mac" Label="MAC" Click="OnSortClick"/>
+                <TextBlock Grid.Column="2" Text="When" FontSize="11.5" FontWeight="Bold" VerticalAlignment="Center"
+                           Foreground="{StaticResource TextSecondaryBrush}" ToolTip.Tip="When the device was active in this period"/>
+                <nc:SortButton Classes="sort" Grid.Column="3" Key="Down" Label="Download" DescendingFirst="True" HorizontalAlignment="Right" Click="OnSortClick"/>
+                <nc:SortButton Classes="sort" Grid.Column="4" Key="Up" Label="Upload" DescendingFirst="True" HorizontalAlignment="Right" Click="OnSortClick"/>
+                <nc:SortButton Name="TotalHeader" Classes="sort" Grid.Column="5" Key="Total" Label="Total" DescendingFirst="True" HorizontalAlignment="Right" Click="OnSortClick"/>
+            </Grid>
+        </Border>
+        <ListBox Name="UsageList" Grid.Row="6" Background="Transparent" SelectionMode="Single,Toggle"
+                 SelectionChanged="OnDeviceSelected">
+            <ListBox.ItemTemplate>
+                <DataTemplate x:DataType="nc:UsageRow">
+                    <Grid ColumnDefinitions="*, 146, 130, 100, 96, 140" Height="42" Margin="0,0,12,0">
+                        <TextBlock Grid.Column="0" Text="{Binding Name}" ToolTip.Tip="{Binding Name}" Margin="6,0,10,0"
+                                   FontSize="12.5" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextPrimaryBrush}"/>
+                        <TextBlock Grid.Column="1" Text="{Binding MacText}" Margin="6,0,6,0" FontSize="11.5" VerticalAlignment="Center"
+                                   FontFamily="{StaticResource MonospaceFontFamily}" Foreground="{StaticResource TextSecondaryBrush}"/>
+                        <u:UsageSpark Grid.Column="2" Values="{Binding Pattern}" Height="18" Width="110" HorizontalAlignment="Left"/>
+                        <TextBlock Grid.Column="3" Text="{Binding DownText}" FontSize="12" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                        <TextBlock Grid.Column="4" Text="{Binding UpText}" FontSize="12" Margin="0,0,6,0" HorizontalAlignment="Right" VerticalAlignment="Center"
+                                   Foreground="{StaticResource TextSecondaryBrush}"/>
+                        <StackPanel Grid.Column="5" VerticalAlignment="Center" Spacing="4" Margin="0,0,6,0">
+                            <TextBlock Text="{Binding TotalText}" FontSize="12.5" FontWeight="SemiBold" HorizontalAlignment="Right"
+                                       Foreground="{StaticResource TextPrimaryBrush}"/>
+                            <Rectangle Height="3" RadiusX="1.5" RadiusY="1.5" Width="{Binding ShareWidth}" HorizontalAlignment="Right"
+                                       Fill="{StaticResource TextMutedBrush}"/>
+                        </StackPanel>
+                    </Grid>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+
+        <TextBlock Name="SinceText" Grid.Row="7" FontSize="11.5" Margin="0,8,0,0" Foreground="{StaticResource TextSecondaryBrush}"/>
+    </Grid>
+</Window>

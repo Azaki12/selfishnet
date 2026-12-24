@@ -1,5 +1,6 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:nc="clr-namespace:NetControl"
         x:Class="NetControl.MainWindow"
         Title="NetControl - Network Traffic Management"
         Icon="/Assets/app_icon.ico"
@@ -75,7 +76,7 @@
         <Border Grid.Row="1" Background="{StaticResource CardBackgroundBrush}"
                 BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="14,10" Margin="0,0,0,12">
-            <Grid ColumnDefinitions="Auto, *, Auto, Auto, Auto, Auto">
+            <Grid ColumnDefinitions="Auto, Auto, *, Auto, Auto, Auto, Auto">
                 <!-- Branding -->
                 <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
                     <Border Width="34" Height="34" CornerRadius="8" ClipToBounds="True" Background="Transparent" VerticalAlignment="Center">
@@ -83,7 +84,6 @@
                     </Border>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="NetControl" FontWeight="Bold" FontSize="15" Foreground="{StaticResource TextPrimaryBrush}"/>
-                        <TextBlock Text="ARP Engine &amp; Traffic Controller" FontSize="11" Foreground="{StaticResource TextMutedBrush}"/>
                     </StackPanel>
                 </StackPanel>
 
@@ -97,10 +97,9 @@
                 </StackPanel>
 
                 <!-- Interface Selector & Action Controls -->
-                <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center" Margin="0,0,12,0">
-                    <TextBlock Text="Interface:" VerticalAlignment="Center" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource TextSecondaryBrush}"/>
-                    <ComboBox Name="NetInterfacesBox" Width="210" Height="34" FontSize="12.5" VerticalAlignment="Center"/>
-                </StackPanel>
+                <ComboBox Grid.Column="2" Name="NetInterfacesBox" Height="34" MaxWidth="260" FontSize="12.5"
+                          HorizontalAlignment="Stretch" VerticalAlignment="Center" Margin="16,0,12,0"
+                          ToolTip.Tip="Network interface to use"/>
 
                 <Button Grid.Column="3" Name="BtnMonitor" Classes="secondary" Click="OnMonitorClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center"
                         ToolTip.Tip="Open the compact always-on-top live monitor">
@@ -110,14 +109,22 @@
                     </StackPanel>
                 </Button>
 
-                <Button Grid.Column="4" Name="BtnScan" Classes="primary" Click="OnScanClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center">
+                <Button Grid.Column="4" Name="BtnUsage" Classes="secondary" Click="OnUsageClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center"
+                        ToolTip.Tip="See how much data each device used, by date">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <PathIcon Data="{StaticResource IconBars}" Width="13" Height="13" Foreground="{StaticResource TextSecondaryBrush}" VerticalAlignment="Center"/>
+                        <TextBlock Text="Usage" VerticalAlignment="Center"/>
+                    </StackPanel>
+                </Button>
+
+                <Button Grid.Column="5" Name="BtnScan" Classes="primary" Click="OnScanClick" Margin="0,0,8,0" Height="34" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Data="{StaticResource IconSearch}" Width="13" Height="13" Foreground="White" VerticalAlignment="Center"/>
                         <TextBlock Text="Scan Network" VerticalAlignment="Center"/>
                     </StackPanel>
                 </Button>
 
-                <Button Grid.Column="5" Name="BtnSpoof" Classes="danger" Click="OnSpoofClick" Height="34" VerticalAlignment="Center">
+                <Button Grid.Column="6" Name="BtnSpoof" Classes="danger" Click="OnSpoofClick" Height="34" VerticalAlignment="Center">
                     <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                         <PathIcon Name="SpoofButtonIcon" Data="{StaticResource IconZap}" Width="13" Height="13" Foreground="White" VerticalAlignment="Center"/>
                         <TextBlock Name="SpoofButtonText" Text="START ARP SPOOF" VerticalAlignment="Center"/>
@@ -130,7 +137,8 @@
         <Border Grid.Row="2" Background="{StaticResource CardBackgroundBrush}"
                 BorderBrush="{StaticResource BorderDefaultBrush}" BorderThickness="1"
                 CornerRadius="8" Padding="16,10" Margin="0,0,0,12">
-            <StackPanel Orientation="Horizontal" Spacing="22" VerticalAlignment="Center">
+            <Grid ColumnDefinitions="*, Auto">
+            <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="22" VerticalAlignment="Center">
                 <!-- Devices -->
                 <StackPanel Orientation="Horizontal" Spacing="7" VerticalAlignment="Center">
                     <PathIcon Data="{StaticResource IconMonitor}" Width="14" Height="14" Foreground="{StaticResource AccentCyanBrush}" VerticalAlignment="Center"/>
@@ -165,6 +173,12 @@
                     <TextBlock Text="{Binding GatewayIpDisplay}" FontFamily="{StaticResource MonospaceFontFamily}" FontSize="12.5" FontWeight="Bold" Foreground="{StaticResource AccentWarningBrush}" VerticalAlignment="Center"/>
                 </StackPanel>
             </StackPanel>
+
+            <!-- Filter -->
+            <TextBox Grid.Column="1" Name="FilterBox" Width="250" Height="32" MinHeight="32" FontSize="12"
+                     Watermark="Filter by MAC, name or IP" VerticalContentAlignment="Center"
+                     TextChanged="OnFilterChanged" VerticalAlignment="Center"/>
+            </Grid>
         </Border>
 
         <!-- ── Device Table ── -->
@@ -175,15 +189,23 @@
                 <!-- Table Column Headers -->
                 <Grid Grid.Row="0" ColumnDefinitions="2.0*, 1.2*, 1.2*, 1.3*, 0.95*"
                       Background="{StaticResource HeaderBackgroundBrush}" Height="36">
-                    <TextBlock Text="Device" Grid.Column="0" VerticalAlignment="Center" Margin="14,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"/>
-                    <TextBlock Text="Download" Grid.Column="1" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                    <StackPanel Grid.Column="0" Orientation="Horizontal" Margin="8,0,4,0">
+                        <nc:SortButton Classes="sort" Key="Name" Label="Device" Click="OnSortClick"/>
+                        <nc:SortButton Classes="sort" Key="Ip" Label="IP" Click="OnSortClick"/>
+                        <nc:SortButton Classes="sort" Key="Mac" Label="MAC" Click="OnSortClick"/>
+                    </StackPanel>
+                    <nc:SortButton Classes="sort" Grid.Column="1" Key="Download" Label="Download" DescendingFirst="True" Click="OnSortClick" Margin="2,0,4,0"
                                ToolTip.Tip="Live download speed and the download cap (KB/s, 0 = unlimited)"/>
-                    <TextBlock Text="Upload" Grid.Column="2" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                    <nc:SortButton Classes="sort" Grid.Column="2" Key="Upload" Label="Upload" DescendingFirst="True" Click="OnSortClick" Margin="2,0,4,0"
                                ToolTip.Tip="Live upload speed and the upload cap (KB/s, 0 = unlimited)"/>
-                    <TextBlock Text="Data Used / Max" Grid.Column="3" VerticalAlignment="Center" Margin="8,0,4,0" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
+                    <nc:SortButton Classes="sort" Grid.Column="3" Key="DataUsed" Label="Data Used / Max" DescendingFirst="True" Click="OnSortClick" Margin="2,0,4,0"
                                ToolTip.Tip="Total data used (all-time) and your per-device budget in GB. The device is blocked automatically when it reaches the budget (0 = unlimited)."/>
-                    <TextBlock Text="Control" Grid.Column="4" VerticalAlignment="Center" HorizontalAlignment="Center" Foreground="{StaticResource TextSecondaryBrush}" FontSize="11.5" FontWeight="Bold"
-                               ToolTip.Tip="Limit = redirect &amp; throttle (MITM); Block = cut all traffic"/>
+                    <StackPanel Grid.Column="4" Orientation="Horizontal" Spacing="10" HorizontalAlignment="Center">
+                        <nc:SortButton Classes="sort" Key="Limit" Label="Limit" DescendingFirst="True" Click="OnSortClick"
+                                       ToolTip.Tip="Limit = redirect &amp; throttle (MITM)"/>
+                        <nc:SortButton Classes="sort" Key="Block" Label="Block" DescendingFirst="True" Click="OnSortClick"
+                                       ToolTip.Tip="Block = cut all traffic"/>
+                    </StackPanel>
                 </Grid>
 
                 <Rectangle Grid.Row="1" Fill="{StaticResource BorderDefaultBrush}" Height="1"/>
@@ -211,6 +233,10 @@
                                    FontSize="12" Foreground="{StaticResource TextSecondaryBrush}"
                                    HorizontalAlignment="Center" TextAlignment="Center" MaxWidth="440"/>
                     </StackPanel>
+
+                    <TextBlock Name="NoMatchText" IsVisible="False" FontSize="12.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               HorizontalAlignment="Center" VerticalAlignment="Center"/>
 
                     <!-- Device Items List with Row Dividers -->
                     <ListBox Name="PcListBox" Background="Transparent" Margin="0,2,0,2"
