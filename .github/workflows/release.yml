@@ -1,0 +1,67 @@
+name: Release
+
+# Build every platform and publish a GitHub Release when a version tag is pushed.
+# Trigger it with:  git tag v1.0.0 && git push origin v1.0.0
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write   # needed to create the Release and upload assets
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '8.0.x'
+
+      - name: Version from tag
+        id: ver
+        run: echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish and package every target
+        run: |
+          set -euo pipefail
+          VER='${{ steps.ver.outputs.version }}'
+          mkdir -p artifacts
+          for RID in win-x64 linux-x64 linux-arm64 osx-x64 osx-arm64; do
+            echo "::group::publish $RID"
+            dotnet publish NetControl/NetControl.csproj -c Release -r "$RID" \
+              --self-contained true \
+              -p:PublishSingleFile=true \
+              -p:IncludeNativeLibrariesForSelfExtract=true \
+              -p:EnableCompressionInSingleFile=true \
+              -p:DebugType=none \
+              -p:Version="$VER" \
+              -o "out/$RID"
+            NAME="NetControl-v$VER-$RID"
+            case "$RID" in
+              win-*)
+                (cd "out/$RID" && zip -qr "$GITHUB_WORKSPACE/artifacts/$NAME.zip" NetControl.exe)
+                ;;
+              linux-*)
+                cp netcontrol.desktop netcontrol.png "out/$RID/"
+                chmod +x "out/$RID/NetControl"
+                tar -C "out/$RID" -czf "artifacts/$NAME.tar.gz" .
+                ;;
+              osx-*)
+                chmod +x "out/$RID/NetControl"
+                tar -C "out/$RID" -czf "artifacts/$NAME.tar.gz" .
+                ;;
+            esac
+            echo "::endgroup::"
+          done
+          (cd artifacts && sha256sum * > SHA256SUMS.txt)
+          ls -la artifacts
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: artifacts/*
+          generate_release_notes: true
+          fail_on_unmatched_files: true
