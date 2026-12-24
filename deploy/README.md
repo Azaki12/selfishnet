@@ -118,3 +118,21 @@ the caps aren't reaching `tc`.)
 - **Capabilities vs root:** the unit grants `CAP_NET_RAW`/`CAP_NET_ADMIN` instead of
   running as root. If capture still fails, confirm `libpcap0.8` is installed.
 - **Build output** (`deploy/_build/`) is git-ignored.
+
+## Data at rest — what the encryption does and doesn't protect
+
+NetControl encrypts everything it saves (device settings, remembered options, and the
+per-day usage history) with **AES-256-GCM**. The data key is protected per platform:
+
+- **Windows:** sealed with **DPAPI** for the current user.
+- **Linux/macOS:** the key file is **owner-only (`chmod 600`)**, so the service user's
+  files aren't readable by other accounts on the box.
+
+This protects the data against **another user on the machine, a stolen or copied file, and
+a copy moved to another PC** — a foreign or tampered file fails closed (loads as empty,
+never as plaintext). It deliberately does **not** protect against a program already running
+as the same user: that process can read the files, because the key is available to that
+user by design. Closing that gap would require a password typed at every launch, which the
+unattended systemd service and the scan-and-spoof-on-launch behaviour rely on not needing.
+Keep the service account restricted to people who are already trusted with the captured
+traffic itself.
