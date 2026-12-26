@@ -64,4 +64,6 @@ jobs:
         with:
           files: artifacts/*
           generate_release_notes: true
+          # v1.2.0-beta and the like: published, but never offered by the in-app updater
+          prerelease: ${{ contains(github.ref_name, '-') }}
           fail_on_unmatched_files: true

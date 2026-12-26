@@ -1,6 +1,7 @@
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:nc="clr-namespace:NetControl"
+        xmlns:up="clr-namespace:NetControl.Updates"
         x:Class="NetControl.MainWindow"
         Title="NetControl - Network Traffic Management"
         Icon="/Assets/app_icon.ico"
@@ -12,6 +13,9 @@
 
         <!-- ── Notification and Disclaimer Banners ── -->
         <StackPanel Grid.Row="0" Spacing="8" Margin="0,0,0,12">
+            <!-- New release available -->
+            <up:UpdateBanner Name="UpdateBar"/>
+
             <!-- Privilege Elevation Warning Banner -->
             <Border Name="ElevationWarningBanner"
                     IsVisible="{Binding IsElevationWarningVisible}"
@@ -416,6 +420,20 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
                 <TextBlock Name="LocalIpText" Text="Local: —" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" FontFamily="{StaticResource MonospaceFontFamily}" VerticalAlignment="Center"/>
                 <TextBlock Name="SubnetText" Text="Subnet: —" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" FontFamily="{StaticResource MonospaceFontFamily}" VerticalAlignment="Center"/>
+                <Button Name="VersionButton" Classes="ghost-dismiss" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}"
+                        VerticalAlignment="Center" ToolTip.Tip="Version and updates">
+                    <Button.Flyout>
+                        <Flyout Placement="TopEdgeAlignedRight">
+                            <StackPanel Spacing="10" Width="250">
+                                <CheckBox Name="AutoUpdateCheck" Content="Check for updates daily" FontSize="12"
+                                          IsCheckedChanged="OnAutoUpdateChanged"/>
+                                <Button Name="CheckNowButton" Classes="secondary" Content="Check now" Click="OnCheckNowClick"/>
+                                <TextBlock Name="CheckResultText" FontSize="11.5" TextWrapping="Wrap" IsVisible="False"
+                                           Foreground="{StaticResource TextSecondaryBrush}"/>
+                            </StackPanel>
+                        </Flyout>
+                    </Button.Flyout>
+                </Button>
             </StackPanel>
         </Grid>
     </Grid>

@@ -6,6 +6,7 @@ runtime needed on the Pi) and ships it over SSH as a systemd service.
 ## Files
 - `deploy.ps1` — publish + copy + restart (run from Windows PowerShell).
 - `netcontrol.service` — systemd unit template.
+- `netcontrol-update.sh`, `.service`, `.path` — the helper that installs new GitHub releases.
 
 ## One-time setup on the Pi
 ```bash
@@ -54,6 +55,23 @@ Anything you don't set uses the default shown.
    from the unit's `AmbientCapabilities` so child `tc` processes inherit them — see
    below), and — with `-InstallService` — **enable kernel IP forwarding** (see below),
    install the unit, then `systemctl restart` and print status.
+
+## Updating from GitHub
+Once a release with the updater is on the Pi, you don't need this script for new versions. When a
+release is out, the app shows a bar with **Update**. Without a screen, do the same over SSH:
+```bash
+sudo systemctl start netcontrol-update      # install the latest release now
+cat /run/netcontrol-update/status           # what happened
+journalctl -u netcontrol-update             # the details
+```
+The helper checks the download's SHA-256, confirms the build runs on the Pi, keeps the old version
+as `NetControl.previous`, and puts it back if the new one keeps crashing.
+
+**Installed before the updater existed?** Run `./deploy/deploy.ps1 -InstallService` once more
+(add `-Headless` if you used it before). Until then the app only shows a download link.
+
+The app itself has no write access to its program file. It can only ask the root-owned helper to
+install the latest release of `Azaki12/selfishnet`.
 
 ## Launching / controlling it on the Pi
 The service is set to **`Restart=always`**, so NetControl relaunches on its own if it

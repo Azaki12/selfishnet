@@ -13,6 +13,7 @@ namespace NetControl
         private class Options
         {
             public bool MonitorAllDevices { get; set; }
+            public bool CheckForUpdates { get; set; } = true;
         }
 
         private readonly string _path;
@@ -42,14 +43,31 @@ namespace NetControl
             {
                 if (_options.MonitorAllDevices == value) return;
                 _options.MonitorAllDevices = value;
-                try
-                {
-                    SecureFile.WriteAllText(_path, _keyPath, JsonSerializer.Serialize(_options));
-                }
-                catch (Exception ex)
-                {
-                    Console.WriteLine($"[SETTINGS] Failed to save '{_path}': {ex.Message}");
-                }
+                Save();
+            }
+        }
+
+        /// <summary>Whether to look for new releases on GitHub by itself. Saved on change.</summary>
+        public bool CheckForUpdates
+        {
+            get => _options.CheckForUpdates;
+            set
+            {
+                if (_options.CheckForUpdates == value) return;
+                _options.CheckForUpdates = value;
+                Save();
+            }
+        }
+
+        private void Save()
+        {
+            try
+            {
+                SecureFile.WriteAllText(_path, _keyPath, JsonSerializer.Serialize(_options));
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SETTINGS] Failed to save '{_path}': {ex.Message}");
             }
         }
     }

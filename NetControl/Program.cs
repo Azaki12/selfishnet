@@ -1,4 +1,5 @@
 using Avalonia;
+using NetControl.Updates;
 using System;
 using System.Threading;
 
@@ -15,6 +16,13 @@ class Program
     [STAThread]
     public static void Main(string[] args)
     {
+        if (args.Length == 1 && args[0] == UpdateInstaller.VersionArg)
+        {
+            Console.WriteLine(AppVersion.Current);
+            return;
+        }
+        UpdateInstaller.WaitForPrevious(args);
+
         // One copy at a time: two instances both ARP-spoofing fight over the network and can
         // overwrite each other's saved data. If we can't tell (locked down platform), start anyway.
         if (!TryBecomeSingleInstance()) return;

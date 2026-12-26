@@ -11,8 +11,8 @@
       3. install it into place, grant raw-capture capabilities, restart the service
 
 .PARAMETER InstallService
-    Also copy deploy/netcontrol.service to /etc/systemd/system, daemon-reload, and
-    enable it. Use this on the FIRST deploy (so "restart" has something to restart).
+    Also install the systemd units (the service and its GitHub update helper) and enable
+    them. Use this on the FIRST deploy, and once to add the update helper to an older install.
 
 .PARAMETER SkipPublish
     Deploy whatever is already in deploy/_build/linux-arm64 without rebuilding.
@@ -68,6 +68,21 @@ $OutDir     = Join-Path $ScriptDir "_build/$Rid"
 $Binary     = Join-Path $OutDir $AppName
 $UnitFile   = Join-Path $ScriptDir 'netcontrol.service'
 
+# Fills in a template and copies it to the Pi with LF line endings and no BOM.
+function Send-Template($path, $remotePath, [scriptblock]$change = { param($t) $t }) {
+    $text = [System.IO.File]::ReadAllText($path)
+    $text = $text.Replace('__NC_DIR__', $RemoteDir).Replace('__NC_USER__', $PiUser).Replace('__NC_SERVICE__', $ServiceName)
+    $text = & $change $text
+    $tmp = Join-Path $env:TEMP ([System.IO.Path]::GetFileName($remotePath))
+    [System.IO.File]::WriteAllText($tmp, ($text -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
+    try {
+        & scp -q -P $SshPort $tmp "${Remote}:$remotePath"
+        if ($LASTEXITCODE -ne 0) { throw "scp of $remotePath failed (exit $LASTEXITCODE)." }
+    } finally {
+        Remove-Item $tmp -ErrorAction SilentlyContinue
+    }
+}
+
 function Say($msg) { Write-Host "==> $msg" -ForegroundColor Cyan }
 
 if ($PiHost -eq 'raspberrypi.local') {
@@ -105,25 +120,19 @@ Say "Copying to ${Remote}:$Stage ..."
 if ($LASTEXITCODE -ne 0) { throw "scp of the binary failed (exit $LASTEXITCODE)." }
 
 if ($InstallService) {
-    # Fill the unit template: real user + install dir (and headless rewrites).
-    $unit = Get-Content $UnitFile -Raw
-    $unit = $unit.Replace('__NC_DIR__', $RemoteDir).Replace('__NC_USER__', $PiUser)
-    if ($Headless) {
+    Say "Copying systemd units (User=$PiUser) and the update helper to ${Remote}:/tmp ..."
+    Send-Template $UnitFile "/tmp/$ServiceName.service" {
+        param($unit)
+        if (-not $Headless) { return $unit }
         $unit = $unit.Replace("ExecStart=$RemoteDir/NetControl", "ExecStart=/usr/bin/xvfb-run -a $RemoteDir/NetControl")
         $unit = $unit -replace '(?m)^Environment=DISPLAY=.*\r?\n', ''
         $unit = $unit -replace '(?m)^Environment=XAUTHORITY=.*\r?\n', ''
         $unit = $unit -replace '(?m)^Environment=DBUS_SESSION_BUS_ADDRESS=.*\r?\n', ''
-        $unit = $unit.Replace('WantedBy=graphical.target', 'WantedBy=multi-user.target')
+        return $unit.Replace('WantedBy=graphical.target', 'WantedBy=multi-user.target')
     }
-    $UnitTmp = Join-Path $env:TEMP "$ServiceName.service"
-    [System.IO.File]::WriteAllText($UnitTmp, ($unit -replace "`r`n", "`n"), (New-Object System.Text.UTF8Encoding($false)))
-    try {
-        Say "Copying systemd unit (User=$PiUser) to ${Remote}:/tmp/$ServiceName.service ..."
-        & scp -P $SshPort $UnitTmp "${Remote}:/tmp/$ServiceName.service"
-        if ($LASTEXITCODE -ne 0) { throw "scp of the service unit failed (exit $LASTEXITCODE)." }
-    } finally {
-        Remove-Item $UnitTmp -ErrorAction SilentlyContinue
-    }
+    Send-Template (Join-Path $ScriptDir 'netcontrol-update.service') "/tmp/$ServiceName-update.service"
+    Send-Template (Join-Path $ScriptDir 'netcontrol-update.path')    "/tmp/$ServiceName-update.path"
+    Send-Template (Join-Path $ScriptDir 'netcontrol-update.sh')      "/tmp/$ServiceName-update.sh"
 }
 
 # ----------------------------------------------------------------------------------
@@ -146,9 +155,15 @@ sudo sysctl --system >/dev/null || true
 echo "ip_forward is now: `$(cat /proc/sys/net/ipv4/ip_forward)  (expected 1)"
 # --- Install the systemd unit -----------------------------------------------------
 sudo install -D -m 0644 "/tmp/$ServiceName.service" "/etc/systemd/system/$ServiceName.service"
-rm -f "/tmp/$ServiceName.service"
+# --- Install the GitHub update helper ---------------------------------------------
+command -v curl >/dev/null || sudo apt-get install -y curl
+sudo install -D -m 0755 "/tmp/$ServiceName-update.sh" "/usr/local/sbin/$ServiceName-update"
+sudo install -D -m 0644 "/tmp/$ServiceName-update.service" "/etc/systemd/system/$ServiceName-update.service"
+sudo install -D -m 0644 "/tmp/$ServiceName-update.path" "/etc/systemd/system/$ServiceName-update.path"
+rm -f "/tmp/$ServiceName.service" "/tmp/$ServiceName-update.sh" "/tmp/$ServiceName-update.service" "/tmp/$ServiceName-update.path"
 sudo systemctl daemon-reload
 sudo systemctl enable "$ServiceName"
+sudo systemctl enable --now "$ServiceName-update.path"
 "@
 }
 

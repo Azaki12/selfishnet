@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using NetControl.Updates;
 using NetControl.Usage;
 using SharpPcap.LibPcap;
 using System;
@@ -155,6 +156,7 @@ namespace NetControl
 
             LoadInterfaces();
             SetupTrayIcon();
+            SetupUpdates();
 
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _saveTimer.Tick += (s, e) =>
@@ -177,6 +179,30 @@ namespace NetControl
             if (autoStart) Opened += OnWindowOpened;
         }
 
+        // ── Updates from GitHub ──
+
+        private void SetupUpdates()
+        {
+            var client = new UpdateClient();
+            var installer = new UpdateInstaller(client);
+            UpdateBar.Attach(_appSettings, () => client.GetLatestAsync(), installer.Method, installer.InstallAsync);
+            UpdateBar.RestartRequested += QuitApplication;
+            VersionButton.Content = $"v{AppVersion.Current}";
+            AutoUpdateCheck.IsChecked = _appSettings.CheckForUpdates;
+        }
+
+        public void OnAutoUpdateChanged(object sender, RoutedEventArgs e) =>
+            _appSettings.CheckForUpdates = AutoUpdateCheck.IsChecked == true;
+
+        public async void OnCheckNowClick(object sender, RoutedEventArgs e)
+        {
+            CheckNowButton.IsEnabled = false;
+            CheckResultText.Text = "Checking…";
+            CheckResultText.IsVisible = true;
+            CheckResultText.Text = await UpdateBar.CheckAsync();
+            CheckNowButton.IsEnabled = true;
+        }
+
         // ── Automatic start (scan → spoof) on launch ──
 
         private bool _autoStarted;
@@ -185,6 +211,7 @@ namespace NetControl
         {
             if (_autoStarted) return;
             _autoStarted = true;
+            UpdateBar.StartChecking();
             await RunAutoStartSequenceAsync();
         }
 

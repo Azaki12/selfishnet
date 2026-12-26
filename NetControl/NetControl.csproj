@@ -11,7 +11,26 @@
     <Product>NetControl</Product>
     <Title>NetControl</Title>
     <Description>Cross-platform network bandwidth diagnostics, device discovery, and ARP traffic management (successor to SelfishNet).</Description>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <VersionFromGit Condition="'$(Version)' == ''">true</VersionFromGit>
   </PropertyGroup>
+
+  <!-- Release builds pass -p:Version from their tag. Other builds take the latest v* tag, so the
+       updater can tell how old they are; without git or a tag they are 0.0.0. -->
+  <Target Name="SetVersionFromGit" BeforeTargets="GetAssemblyVersion" Condition="'$(VersionFromGit)' == 'true'">
+    <Exec Command="git describe --tags --match &quot;v*.*.*&quot; --abbrev=0" WorkingDirectory="$(MSBuildProjectDirectory)"
+          ConsoleToMSBuild="true" StandardOutputImportance="low" StandardErrorImportance="low"
+          ContinueOnError="true" IgnoreExitCode="true" IgnoreStandardErrorWarningFormat="true">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitTag" />
+    </Exec>
+    <PropertyGroup>
+      <Version>0.0.0</Version>
+      <Version Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(GitTag)', '^v\d+\.\d+\.\d+$'))">$(GitTag.Substring(1))</Version>
+      <InformationalVersion>$(Version)</InformationalVersion>
+      <AssemblyVersion>$(Version).0</AssemblyVersion>
+      <FileVersion>$(Version).0</FileVersion>
+    </PropertyGroup>
+  </Target>
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />

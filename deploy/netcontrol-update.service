@@ -1,0 +1,13 @@
+# Installs the latest NetControl release (see netcontrol-update.sh). TEMPLATE: filled in by deploy.ps1.
+[Unit]
+Description=Update __NC_SERVICE__ from its GitHub releases
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/__NC_SERVICE__-update __NC_DIR__ __NC_SERVICE__ __NC_USER__
+TimeoutStartSec=30min
+RuntimeDirectory=__NC_SERVICE__-update
+RuntimeDirectoryPreserve=yes
+PrivateTmp=yes

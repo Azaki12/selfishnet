@@ -1,6 +1,6 @@
 [Unit]
 # NetControl — ARP-based LAN traffic manager (self-contained single-file build).
-# This is a TEMPLATE: deploy.ps1 fills in __NC_USER__ / __NC_DIR__ (and, with
+# This is a TEMPLATE: deploy.ps1 fills in the __NC_...__ placeholders (and, with
 # -Headless, rewrites ExecStart/target) before copying it to the Pi.
 Description=NetControl ARP traffic manager
 After=network-online.target
@@ -28,6 +28,13 @@ RestartSec=3
 User=__NC_USER__
 AmbientCapabilities=CAP_NET_RAW CAP_NET_ADMIN
 CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN
+
+# --- Updates from GitHub -----------------------------------------------------------
+# The app can't replace its own (root-owned) file. It creates the request file, which starts
+# netcontrol-update.service. These variables also tell the app that the helper is installed.
+RuntimeDirectory=__NC_SERVICE__
+Environment=NETCONTROL_UPDATE_REQUEST=/run/__NC_SERVICE__/update-request
+Environment=NETCONTROL_UPDATE_STATUS=/run/__NC_SERVICE__-update/status
 
 # --- Display (NetControl is an Avalonia GUI app, so it needs one) ------------------
 # Desktop Pi: attach to the logged-in X session on :0. %U expands to the user's UID.

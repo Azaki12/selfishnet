@@ -1,0 +1,10 @@
+# Starts the updater when the app asks for it. TEMPLATE: filled in by deploy.ps1.
+[Unit]
+Description=Watch for update requests from __NC_SERVICE__
+
+[Path]
+PathExists=/run/__NC_SERVICE__/update-request
+Unit=__NC_SERVICE__-update.service
+
+[Install]
+WantedBy=multi-user.target
