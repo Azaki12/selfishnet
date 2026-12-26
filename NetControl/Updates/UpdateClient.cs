@@ -42,7 +42,13 @@ namespace NetControl.Updates
 
         public async Task<Version> GetLatestAsync(CancellationToken ct = default)
         {
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/latest");
+            using JsonDocument release = await GetReleaseAsync("latest", ct);
+            return AppVersion.TryParse(Text(release.RootElement, "tag_name"), out Version version) ? version : throw Unreadable();
+        }
+
+        private async Task<JsonDocument> GetReleaseAsync(string which, CancellationToken ct)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"https://api.github.com/repos/{Repository}/releases/{which}");
             request.Headers.Accept.ParseAdd("application/vnd.github+json");
             string json = await GuardAsync(async () =>
             {
@@ -50,40 +56,55 @@ namespace NetControl.Updates
                 response.EnsureSuccessStatusCode();
                 return await response.Content.ReadAsStringAsync(ct);
             }, ct);
-
             try
             {
-                using JsonDocument doc = JsonDocument.Parse(json);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object
-                    && doc.RootElement.TryGetProperty("tag_name", out JsonElement tag)
-                    && tag.ValueKind == JsonValueKind.String
-                    && AppVersion.TryParse(tag.GetString(), out Version version))
-                    return version;
+                return JsonDocument.Parse(json);
             }
-            catch (JsonException) { }
-            throw new UpdateException("GitHub's answer couldn't be read. Try again later.");
+            catch (JsonException ex)
+            {
+                throw Unreadable(ex);
+            }
+        }
+
+        private static UpdateException Unreadable(Exception inner = null) => new("GitHub's answer couldn't be read. Try again later.", inner);
+
+        private static string Text(JsonElement item, string name) =>
+            item.ValueKind == JsonValueKind.Object && item.TryGetProperty(name, out JsonElement value) && value.ValueKind == JsonValueKind.String
+                ? value.GetString() : null;
+
+        /// <summary>The SHA-256 that GitHub itself calculated when the file was uploaded.</summary>
+        private async Task<string> GetFingerprintAsync(Version version, string rid, CancellationToken ct)
+        {
+            using JsonDocument release = await GetReleaseAsync($"tags/v{version}", ct);
+            if (release.RootElement.ValueKind != JsonValueKind.Object
+                || !release.RootElement.TryGetProperty("assets", out JsonElement assets) || assets.ValueKind != JsonValueKind.Array)
+                throw Unreadable();
+
+            string name = AssetName(version, rid);
+            JsonElement file = assets.EnumerateArray().FirstOrDefault(a => Text(a, "name") == name);
+            if (file.ValueKind == JsonValueKind.Undefined) throw new UpdateException($"This release has no build for {rid}.");
+
+            const string prefix = "sha256:";
+            string digest = Text(file, "digest");
+            if (digest?.Length != prefix.Length + 64 || !digest.StartsWith(prefix, StringComparison.Ordinal))
+                throw new UpdateException("GitHub has no fingerprint for this download, so it can't be checked. Try again later.");
+            return digest[prefix.Length..];
         }
 
         /// <summary>
-        /// Downloads the build for <paramref name="rid"/>, checks it against the release's checksums
-        /// and writes the app itself to <paramref name="destination"/>. Leaves nothing behind on failure.
+        /// Downloads the build for <paramref name="rid"/>, checks it against GitHub's fingerprint and
+        /// writes the app itself to <paramref name="destination"/>. Leaves nothing behind on failure.
         /// </summary>
         public async Task DownloadAsync(Version version, string rid, string destination, Action<double> progress, CancellationToken ct = default)
         {
-            string name = AssetName(version, rid);
-            string sums = await GuardAsync(() => _http.GetStringAsync(FileUrl(version, "SHA256SUMS.txt"), ct), ct);
-            string expected = sums.Split('\n')
-                .Select(line => line.Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-                .FirstOrDefault(parts => parts.Length == 2 && parts[1].TrimStart('*') == name)?[0]
-                ?? throw new UpdateException($"This release has no build for {rid}.");
-
+            string expected = await GetFingerprintAsync(version, rid, ct);
             string archivePath = destination + ".download";
             try
             {
                 // Stays open from download to extraction, so what is checked is what is unpacked.
                 await using var archive = new FileStream(archivePath, FileMode.Create, FileAccess.ReadWrite, FileShare.None,
                     81920, FileOptions.DeleteOnClose | FileOptions.Asynchronous);
-                await GuardAsync(async () => { await FetchAsync(FileUrl(version, name), archive, progress, ct); return true; }, ct);
+                await GuardAsync(async () => { await FetchAsync(FileUrl(version, AssetName(version, rid)), archive, progress, ct); return true; }, ct);
 
                 archive.Position = 0;
                 string actual = Convert.ToHexString(await SHA256.HashDataAsync(archive, ct));

@@ -420,11 +420,15 @@
             <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="16" VerticalAlignment="Center">
                 <TextBlock Name="LocalIpText" Text="Local: —" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" FontFamily="{StaticResource MonospaceFontFamily}" VerticalAlignment="Center"/>
                 <TextBlock Name="SubnetText" Text="Subnet: —" Foreground="{StaticResource TextMutedBrush}" FontSize="11.5" FontFamily="{StaticResource MonospaceFontFamily}" VerticalAlignment="Center"/>
-                <Button Name="VersionButton" Classes="ghost-dismiss" FontSize="11.5" Foreground="{StaticResource TextMutedBrush}"
-                        VerticalAlignment="Center" ToolTip.Tip="Version and updates">
+                <Button Name="SettingsButton" Classes="ghost-dismiss" FontSize="11.5" Foreground="{StaticResource TextSecondaryBrush}"
+                        VerticalAlignment="Center">
                     <Button.Flyout>
-                        <Flyout Placement="TopEdgeAlignedRight">
+                        <Flyout Placement="TopEdgeAlignedRight" Opening="OnSettingsOpening">
                             <StackPanel Spacing="10" Width="250">
+                                <CheckBox Name="StartupCheck" Content="Start with Windows" FontSize="12"
+                                          Click="OnStartupClick" ToolTip.Tip="Start in the tray when you sign in, with administrator rights and no prompt"/>
+                                <TextBlock Name="StartupErrorText" FontSize="11.5" TextWrapping="Wrap" IsVisible="False"
+                                           Foreground="{StaticResource AccentWarningBrush}"/>
                                 <CheckBox Name="AutoUpdateCheck" Content="Check for updates daily" FontSize="12"
                                           IsCheckedChanged="OnAutoUpdateChanged"/>
                                 <Button Name="CheckNowButton" Classes="secondary" Content="Check now" Click="OnCheckNowClick"/>

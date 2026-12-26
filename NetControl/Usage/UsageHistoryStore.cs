@@ -1,7 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
-using System.IO;
 using System.Linq;
 using System.Text.Json;
 
@@ -22,7 +20,7 @@ namespace NetControl.Usage
     {
         public const int KeepDays = 365;
         private const int MaxDailyBuckets = 92;
-        private const string DayFormat = "yyyy-MM-dd";
+        private static readonly DateOnly FirstPossibleDay = new(2020, 1, 1);
 
         public class DeviceDay
         {
@@ -36,8 +34,7 @@ namespace NetControl.Usage
             public Dictionary<string, DeviceDay> Devices { get; set; } = new();
         }
 
-        private readonly string _dir;
-        private readonly string _keyPath;
+        private readonly PrivateStore _store;
 
         private readonly object _diskLock = new();           // file IO + _known
         private readonly SortedSet<DateOnly> _known = new();  // days that have a file on disk
@@ -45,27 +42,23 @@ namespace NetControl.Usage
         private readonly object _pendingLock = new();         // _pending only
         private Dictionary<DateOnly, DayFile> _pending = new(); // recorded, not yet written
 
-        public UsageHistoryStore(string dataDir)
+        public UsageHistoryStore(PrivateStore store)
         {
-            _dir = Path.Combine(dataDir, "usage");
-            _keyPath = Path.Combine(dataDir, "devices.key");
+            _store = store;
             try
             {
-                if (!Directory.Exists(_dir)) return;
-                foreach (string file in Directory.EnumerateFiles(_dir, "*.dat"))
-                {
-                    if (DateOnly.TryParseExact(Path.GetFileNameWithoutExtension(file), DayFormat,
-                            CultureInfo.InvariantCulture, DateTimeStyles.None, out DateOnly day))
-                        _known.Add(day);
-                }
+                // Saved names can't be turned back into dates, so look for every date there could be.
+                // Going ten years ahead covers a clock that was once wrong.
+                int days = DateOnly.FromDateTime(DateTime.Now).AddYears(10).DayNumber - FirstPossibleDay.DayNumber;
+                _known.UnionWith(store.Existing(Enumerable.Range(0, days).Select(FirstPossibleDay.AddDays), LabelOf));
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[USAGE] Failed to list '{_dir}': {ex.Message}");
+                Console.WriteLine($"[USAGE] Couldn't look up the saved data ({ex.GetType().Name}).");
             }
         }
 
-        private string PathOf(DateOnly day) => Path.Combine(_dir, UsageRange.Format(day, DayFormat) + ".dat");
+        internal static string LabelOf(DateOnly day) => "usage " + UsageRange.Format(day, "yyyy-MM-dd");
 
         /// <summary>The earliest day with any usage, or null when nothing was recorded yet.</summary>
         public DateOnly? FirstDay
@@ -157,14 +150,14 @@ namespace NetControl.Usage
                         // so a file another instance wrote since we loaded is extended, not replaced.
                         DayFile file = ReadDiskDay(day);
                         Merge(file, delta);
-                        SecureFile.WriteAllText(PathOf(day), _keyPath, JsonSerializer.Serialize(file));
+                        _store.Write(LabelOf(day), JsonSerializer.Serialize(file));
                         _known.Add(day);
                     }
                     catch (Exception ex)
                     {
                         // Disk or key temporarily unavailable: keep the counts for the next flush
                         // instead of dropping them (and without overwriting the file with less data).
-                        Console.WriteLine($"[USAGE] Deferring save of {PathOf(day)}: {ex.Message}");
+                        Console.WriteLine($"[USAGE] Couldn't write the saved data ({ex.GetType().Name}); trying again later.");
                         lock (_pendingLock)
                         {
                             if (_pending.TryGetValue(day, out DayFile newer)) Merge(delta, newer);
@@ -182,16 +175,15 @@ namespace NetControl.Usage
         /// </summary>
         private DayFile ReadDiskDay(DateOnly day)
         {
-            if (!_known.Contains(day) && !File.Exists(PathOf(day))) return new DayFile();
             try
             {
-                string json = SecureFile.ReadAllText(PathOf(day), _keyPath, out bool plaintext);
-                if (json == null || plaintext) return new DayFile(); // absent, undecryptable or legacy
+                string json = _store.Read(LabelOf(day));
+                if (json == null) return new DayFile(); // absent or undecryptable
                 return JsonSerializer.Deserialize<DayFile>(json) ?? new DayFile();
             }
-            catch (JsonException ex)
+            catch (JsonException)
             {
-                Console.WriteLine($"[USAGE] Ignoring damaged {PathOf(day)}: {ex.Message}");
+                Console.WriteLine("[USAGE] Ignoring a damaged day in the saved data.");
                 return new DayFile();
             }
         }
@@ -281,12 +273,12 @@ namespace NetControl.Usage
                 {
                     try
                     {
-                        File.Delete(PathOf(day));
+                        _store.Delete(LabelOf(day));
                         _known.Remove(day);
                     }
                     catch (Exception ex)
                     {
-                        Console.WriteLine($"[USAGE] Failed to delete {PathOf(day)}: {ex.Message}");
+                        Console.WriteLine($"[USAGE] Couldn't delete old saved data ({ex.GetType().Name}).");
                     }
                 }
             }

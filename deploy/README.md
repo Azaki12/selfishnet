@@ -146,6 +146,12 @@ per-day usage history) with **AES-256-GCM**. The data key is protected per platf
 - **Linux/macOS:** the key file is **owner-only (`chmod 600`)**, so the service user's
   files aren't readable by other accounts on the box.
 
+The files also give nothing away from the outside. They sit in a per-user location derived at
+runtime, with names that differ on every device and no readable header. Data from versions up to
+1.1.0 is moved there on first start and the old folder is removed, so going back to one of those
+versions starts with empty settings. Hidden names stop programs that look for a known path, not a
+targeted one that knows this code; that is what the encryption is for.
+
 This protects the data against **another user on the machine, a stolen or copied file, and
 a copy moved to another PC** — a foreign or tampered file fails closed (loads as empty,
 never as plaintext). It deliberately does **not** protect against a program already running

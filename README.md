@@ -112,15 +112,15 @@ Standalone release archives do **not** require the .NET SDK or runtime to be pre
 
 ## Cryptographic Verification
 
-Verify the integrity of downloaded distribution packages using SHA-256:
+GitHub shows a SHA-256 fingerprint next to every download on the release page. To compare it with your file:
 
 - **Linux / macOS:**
   ```bash
-  sha256sum -c SHA256SUMS
+  sha256sum NetControl-*.tar.gz
   ```
 - **Windows (PowerShell):**
   ```powershell
-  Get-FileHash .\NetControl-windows-x64.zip -Algorithm SHA256
+  Get-FileHash .\NetControl-*-win-x64.zip -Algorithm SHA256
   ```
 
 ---
@@ -291,15 +291,15 @@ Los paquetes de distribucion precompilados **no** requieren tener instalado el S
 
 ## Verificacion de Integridad Criptografica
 
-Verifica la autenticidad e integridad de los paquetes descargados con SHA-256:
+GitHub muestra una huella SHA-256 junto a cada descarga en la pagina de la version. Para compararla con tu archivo:
 
 - **Linux / macOS:**
   ```bash
-  sha256sum -c SHA256SUMS
+  sha256sum NetControl-*.tar.gz
   ```
 - **Windows (PowerShell):**
   ```powershell
-  Get-FileHash .\NetControl-windows-x64.zip -Algorithm SHA256
+  Get-FileHash .\NetControl-*-win-x64.zip -Algorithm SHA256
   ```
 
 ---

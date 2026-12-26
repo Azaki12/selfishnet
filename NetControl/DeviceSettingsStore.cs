@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Net.NetworkInformation;
 using System.Text.Json;
 
@@ -20,31 +19,31 @@ namespace NetControl
 
     /// <summary>
     /// Loads and saves per-device preferences (custom name, download/upload caps and the
-    /// Limit/Block state) to a JSON file, keyed by the device's MAC address so that the
+    /// Limit/Block state) in the <see cref="PrivateStore"/>, keyed by the device's MAC address so that the
     /// settings survive IP changes and app restarts. All failures are swallowed so that a
-    /// missing or corrupt settings file never prevents the app from running.
+    /// missing or corrupt file never prevents the app from running.
     /// </summary>
     public class DeviceSettingsStore
     {
-        private readonly string _path;
-        private readonly string _keyPath;
+        internal const string Label = "devices";
+
+        private readonly PrivateStore _store;
         private readonly object _lock = new();
+        private bool _loaded;
         private Dictionary<string, DeviceSetting> _map = new(StringComparer.OrdinalIgnoreCase);
 
-        private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
-
-        public DeviceSettingsStore(string path)
+        public DeviceSettingsStore(PrivateStore store)
         {
-            _path = path;
-            string dir = Path.GetDirectoryName(path);
-            _keyPath = string.IsNullOrEmpty(dir) ? "devices.key" : Path.Combine(dir, "devices.key");
-            Load();
+            _store = store;
+            try
+            {
+                lock (_lock) Load();
+            }
+            catch (Exception ex)
+            {
+                Console.WriteLine($"[SETTINGS] Couldn't read the saved data yet ({ex.GetType().Name}).");
+            }
         }
-
-        /// <summary>Where the app keeps its own files: %APPDATA%/NetControl (or the OS equivalent).</summary>
-        public static string DefaultDirectory => Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData),
-            "NetControl");
 
         /// <summary>Normalizes a MAC into a stable key (uppercase hex, no separators); null if absent.</summary>
         public static string NormalizeMac(PhysicalAddress mac)
@@ -75,27 +74,20 @@ namespace NetControl
             }
         }
 
+        /// <summary>Reads what is saved. Throws if it can't be read right now.</summary>
         private void Load()
         {
+            string json = _store.Read(Label);
             try
             {
-                string json = SecureFile.ReadAllText(_path, _keyPath, out bool legacyPlaintext);
-                if (json == null) return;
-
-                var loaded = JsonSerializer.Deserialize<Dictionary<string, DeviceSetting>>(json);
-                if (loaded != null)
+                if (json != null)
                 {
-                    _map = new Dictionary<string, DeviceSetting>(loaded, StringComparer.OrdinalIgnoreCase);
+                    foreach ((string mac, DeviceSetting saved) in JsonSerializer.Deserialize<Dictionary<string, DeviceSetting>>(json))
+                        _map.TryAdd(mac, saved); // changes made before a late load win
                 }
-
-                // Upgrade any pre-encryption plaintext file to the encrypted format immediately,
-                // so the plaintext copy never lingers on disk.
-                if (legacyPlaintext) Save();
             }
-            catch (Exception ex)
-            {
-                Console.WriteLine($"[SETTINGS] Failed to load '{_path}': {ex.Message}");
-            }
+            catch (JsonException) { } // not our format; start fresh
+            _loaded = true;
         }
 
         public void Save()
@@ -104,13 +96,13 @@ namespace NetControl
             {
                 lock (_lock)
                 {
-                    string json = JsonSerializer.Serialize(_map, JsonOptions);
-                    SecureFile.WriteAllText(_path, _keyPath, json);
+                    if (!_loaded) Load(); // never replace settings that were only locked at startup
+                    _store.Write(Label, JsonSerializer.Serialize(_map));
                 }
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[SETTINGS] Failed to save '{_path}': {ex.Message}");
+                Console.WriteLine($"[SETTINGS] Couldn't write the saved data ({ex.GetType().Name}); trying again later.");
             }
         }
     }

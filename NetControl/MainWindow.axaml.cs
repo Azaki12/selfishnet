@@ -106,17 +106,17 @@ namespace NetControl
             set { if (_isDisclaimerVisible != value) { _isDisclaimerVisible = value; OnPropertyChanged(); } }
         }
 
-        public MainWindow() : this(DeviceSettingsStore.DefaultDirectory, autoStart: true)
+        public MainWindow() : this(PrivateStore.Open(), autoStart: true)
         {
         }
 
-        /// <param name="dataDir">Folder for the app's encrypted files.</param>
+        /// <param name="store">Where the app's encrypted files are kept.</param>
         /// <param name="autoStart">Whether to scan and start shaping once the window is up.</param>
-        public MainWindow(string dataDir, bool autoStart)
+        public MainWindow(PrivateStore store, bool autoStart)
         {
-            _settingsStore = new DeviceSettingsStore(System.IO.Path.Combine(dataDir, "devices.json"));
-            _appSettings = new AppSettingsStore(dataDir);
-            _usageHistory = new UsageHistoryStore(dataDir);
+            _settingsStore = new DeviceSettingsStore(store);
+            _appSettings = new AppSettingsStore(store);
+            _usageHistory = new UsageHistoryStore(store);
 
             InitializeComponent();
             DataContext = this;
@@ -157,6 +157,7 @@ namespace NetControl
             LoadInterfaces();
             SetupTrayIcon();
             SetupUpdates();
+            if (OperatingSystem.IsWindows() && autoStart) WatchForShowRequests();
 
             _saveTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(30) };
             _saveTimer.Tick += (s, e) =>
@@ -179,6 +180,83 @@ namespace NetControl
             if (autoStart) Opened += OnWindowOpened;
         }
 
+        // ── Start with Windows ──
+
+        /// <summary>Read each time the menu opens, since the task can also be changed in Windows itself.</summary>
+        public void OnSettingsOpening(object sender, EventArgs e)
+        {
+            StartupCheck.IsVisible = OperatingSystem.IsWindows();
+            StartupErrorText.IsVisible = false;
+            if (!OperatingSystem.IsWindows()) return;
+            try
+            {
+                StartupCheck.IsChecked = StartWithWindows.IsEnabled();
+            }
+            catch (Exception ex)
+            {
+                ShowStartupError(ex);
+            }
+        }
+
+        public void OnStartupClick(object sender, RoutedEventArgs e)
+        {
+            if (!OperatingSystem.IsWindows()) return;
+            StartupErrorText.IsVisible = false;
+            bool wanted = StartupCheck.IsChecked == true;
+            try
+            {
+                StartWithWindows.Set(wanted);
+            }
+            catch (Exception ex)
+            {
+                StartupCheck.IsChecked = !wanted;
+                ShowStartupError(ex);
+            }
+        }
+
+        private void ShowStartupError(Exception ex)
+        {
+            Console.WriteLine($"[START] {ex}");
+            StartupErrorText.Text = ex is UnauthorizedAccessException
+                ? "Run NetControl as administrator to change this."
+                : $"Windows didn't accept the change: {ex.Message}";
+            StartupErrorText.IsVisible = true;
+        }
+
+        /// <summary>
+        /// Launch without a window. At sign-in the network is often not connected yet, so this keeps
+        /// trying for a while, until it works or the user opens the window and takes over.
+        /// </summary>
+        public async void StartInTray()
+        {
+            _autoStarted = true;
+            UpdateBar.StartChecking();
+            for (int attempt = 0; attempt < 60 && !IsVisible && !_quitting; attempt++)
+            {
+                if (attempt > 0) LoadInterfaces();
+                await RunAutoStartSequenceAsync();
+                if (_engine?.IsSpoofing == true) return;
+                await Task.Delay(TimeSpan.FromSeconds(15));
+            }
+        }
+
+        /// <summary>Shows the window when the app is opened again while it is already running.</summary>
+        private void WatchForShowRequests()
+        {
+            bool wasRequested = false;
+            _showTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            _showTimer.Tick += (s, e) =>
+            {
+                bool requested = SingleInstance.IsShowRequested();
+                if (requested && !wasRequested) RestoreFromTray();
+                wasRequested = requested;
+            };
+            _showTimer.Start();
+        }
+
+        private DispatcherTimer _showTimer;
+        private bool _quitting;
+
         // ── Updates from GitHub ──
 
         private void SetupUpdates()
@@ -187,7 +265,7 @@ namespace NetControl
             var installer = new UpdateInstaller(client);
             UpdateBar.Attach(_appSettings, () => client.GetLatestAsync(), installer.Method, installer.InstallAsync);
             UpdateBar.RestartRequested += QuitApplication;
-            VersionButton.Content = $"v{AppVersion.Current}";
+            SettingsButton.Content = $"Settings · v{AppVersion.Current}";
             AutoUpdateCheck.IsChecked = _appSettings.CheckForUpdates;
         }
 
@@ -493,6 +571,8 @@ namespace NetControl
 
         private void QuitApplication()
         {
+            _quitting = true;
+            Cleanup(); // a window that was never shown gets no Closed event
             if (Application.Current?.ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
             {
                 desktop.Shutdown();
@@ -678,7 +758,8 @@ namespace NetControl
         {
             try
             {
-                var devices = SharpPcap.CaptureDeviceList.Instance;
+                // A fresh list: the shared one keeps the addresses from when the app started.
+                var devices = SharpPcap.CaptureDeviceList.New();
                 var validDevices = devices.OfType<LibPcapLiveDevice>().Where(d => d.Addresses.Any(a =>
                     a.Addr.ipAddress != null &&
                     a.Addr.ipAddress.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)).ToList();
@@ -1032,6 +1113,7 @@ namespace NetControl
                 _saveTimer?.Stop();
                 _saveTimer = null;
                 _orderTimer?.Stop();
+                _showTimer?.Stop();
                 SaveAllDeviceSettings(); // persist final usage totals
                 _usageHistory.Flush();
                 if (_engine != null)

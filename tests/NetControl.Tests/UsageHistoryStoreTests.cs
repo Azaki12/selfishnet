@@ -24,8 +24,9 @@ namespace NetControl.Tests
             try { if (Directory.Exists(_dir)) Directory.Delete(_dir, true); } catch { }
         }
 
-        private UsageHistoryStore NewStore() => new UsageHistoryStore(_dir);
-        private string DayFile(string day) => Path.Combine(_dir, "usage", day + ".dat");
+        private const string Identity = "test-pc|test-user";
+        private UsageHistoryStore NewStore() => new UsageHistoryStore(new PrivateStore(_dir, Identity));
+        private string DayFile(string day) => Path.Combine(_dir, PrivateStore.NameFor(Identity, "usage " + day));
         private static DateTime At(int month, int day, int hour) => new DateTime(2026, month, day, hour, 15, 0);
         private static DateOnly Day(int month, int day) => new DateOnly(2026, month, day);
 
@@ -176,7 +177,7 @@ namespace NetControl.Tests
 
             var store = NewStore();
             store.Record(Phone, "Phone", 11, 0, At(12, 21, 9));
-            using (new FileStream(Path.Combine(_dir, "devices.key"), FileMode.Open, FileAccess.Read, FileShare.None))
+            using (new FileStream(Path.Combine(_dir, PrivateStore.NameFor(Identity, "key")), FileMode.Open, FileAccess.Read, FileShare.None))
             {
                 store.Flush();
             }

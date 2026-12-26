@@ -15,6 +15,8 @@ namespace NetControl.Tests
 
         public void Dispose() => Directory.Delete(_dir, true);
 
+        private AppSettingsStore Settings() => new(new PrivateStore(_dir, "test"));
+
         private string At(string name) => Path.Combine(_dir, name);
 
         /// <summary>Stands in for GitHub: known URLs answer, everything else is 404.</summary>
@@ -56,11 +58,17 @@ namespace NetControl.Tests
         private static TarEntry TarFile(string name, string content) =>
             new PaxTarEntry(TarEntryType.RegularFile, name) { DataStream = new MemoryStream(Encoding.UTF8.GetBytes(content)) };
 
-        private static FakeGitHub Release(string rid, byte[] archive, string sumsOverride = null)
+        private const string Tagged = "https://api.github.com/repos/Azaki12/selfishnet/releases/tags/v1.1.0";
+
+        private static string Sha(byte[] data) => "\"sha256:" + Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant() + "\"";
+
+        /// <param name="digest">GitHub's fingerprint of the file, as JSON; the right one by default.</param>
+        private static FakeGitHub Release(string rid, byte[] archive, string digest = null, string listedName = null)
         {
             string name = UpdateClient.AssetName(V110, rid);
-            string sums = sumsOverride ?? $"{Convert.ToHexString(SHA256.HashData(archive)).ToLowerInvariant()}  {name}\n";
-            return new FakeGitHub { Files = { [Files + name] = archive, [Files + "SHA256SUMS.txt"] = Encoding.UTF8.GetBytes(sums) } };
+            string json = $"{{\"assets\":[{{\"name\":\"other.zip\",\"digest\":\"sha256:{new string('1', 64)}\"}}," +
+                $"{{\"name\":\"{listedName ?? name}\",\"digest\":{digest ?? Sha(archive)}}}]}}";
+            return new FakeGitHub { Files = { [Files + name] = archive, [Tagged] = Encoding.UTF8.GetBytes(json) } };
         }
 
         // ── Versions ──
@@ -144,13 +152,22 @@ namespace NetControl.Tests
         [Fact]
         public async Task Download_WrongChecksum_IsRefused()
         {
-            string wrong = new string('0', 64) + "  " + UpdateClient.AssetName(V110, "win-x64");
+            string wrong = $"\"sha256:{new string('0', 64)}\"";
             await RefusedAsync(Release("win-x64", Zip(("NetControl.exe", "tampered")), wrong), "win-x64");
         }
 
+        [Theory]
+        [InlineData("null")]
+        [InlineData("\"\"")]
+        [InlineData("\"sha256:\"")]
+        [InlineData("\"md5:d41d8cd98f00b204e9800998ecf8427e\"")]
+        [InlineData("5")]
+        public async Task Download_WithoutAUsableFingerprint_IsRefused(string digest) =>
+            await RefusedAsync(Release("win-x64", Zip(("NetControl.exe", "x")), digest), "win-x64");
+
         [Fact]
-        public async Task Download_NoChecksumForThisBuild_IsRefused() =>
-            await RefusedAsync(Release("win-x64", Zip(("NetControl.exe", "x")), "abc  something-else.zip"), "win-x64");
+        public async Task Download_NoBuildForThisSystem_IsRefused() =>
+            await RefusedAsync(Release("win-x64", Zip(("NetControl.exe", "x")), listedName: "something-else.zip"), "win-x64");
 
         [Fact]
         public async Task Download_ArchiveWithoutTheApp_IsRefused() =>
@@ -210,13 +227,13 @@ namespace NetControl.Tests
         [Fact]
         public void CheckForUpdates_IsOnByDefault_RememberedAndKeepsOtherOptions()
         {
-            Assert.True(new AppSettingsStore(_dir).CheckForUpdates);
-            new AppSettingsStore(_dir).MonitorAllDevices = true;
-            Assert.True(new AppSettingsStore(_dir).CheckForUpdates); // files from before this option
-            new AppSettingsStore(_dir).CheckForUpdates = false;
-            Assert.False(new AppSettingsStore(_dir).CheckForUpdates);
-            Assert.True(new AppSettingsStore(_dir).MonitorAllDevices);
-            Assert.DoesNotContain("CheckForUpdates", Encoding.UTF8.GetString(File.ReadAllBytes(At("app.dat"))));
+            Assert.True(Settings().CheckForUpdates);
+            Settings().MonitorAllDevices = true;
+            Assert.True(Settings().CheckForUpdates); // files from before this option
+            Settings().CheckForUpdates = false;
+            Assert.False(Settings().CheckForUpdates);
+            Assert.True(Settings().MonitorAllDevices);
+            Assert.DoesNotContain("CheckForUpdates", Encoding.UTF8.GetString(Directory.GetFiles(_dir).SelectMany(File.ReadAllBytes).ToArray()));
         }
     }
 }

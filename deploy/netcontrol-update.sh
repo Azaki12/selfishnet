@@ -8,6 +8,7 @@
 set -euo pipefail
 
 REPO="https://github.com/Azaki12/selfishnet"
+API="https://api.github.com/repos/Azaki12/selfishnet"
 DIR="${1:?install dir}"; SERVICE="${2:?service name}"; RUN_AS="${3:?user}"
 APP="$DIR/NetControl"
 STATUS="/run/$SERVICE-update/status"          # root-owned folder; the app shows this text
@@ -31,11 +32,15 @@ chmod 755 "$WORK"
 
 get() { curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 --connect-timeout 20 --speed-limit 1000 --speed-time 60 --max-filesize 314572800 -o "$2" "$1"; }
 
-get "$REPO/releases/latest/download/SHA256SUMS.txt" "$WORK/sums" \
+get "$API/releases/latest" "$WORK/release" \
     || fail "Couldn't reach GitHub. Check the internet connection and try again."
-LINE=$(grep -E "^[0-9a-f]{64}  NetControl-v[0-9]+\.[0-9]+\.[0-9]+-$RID\.tar\.gz$" "$WORK/sums" | head -n 1) \
+# Within a release's files, GitHub lists each name before its own SHA-256. If that ever changed, the
+# check below would refuse the download rather than accept a wrong one.
+FILE=$(tr -d ' \n\r' < "$WORK/release" | grep -oE "\"name\":\"NetControl-v[0-9]+\.[0-9]+\.[0-9]+-$RID\.tar\.gz\".*") \
     || fail "The latest release has no build for $RID."
-NAME=${LINE:66}
+NAME=${FILE#\"name\":\"}; NAME=${NAME%%\"*}
+HASH=$(grep -oE '"digest":"sha256:[0-9a-f]{64}"' <<< "$FILE" | sed -n '1s/.*:\([0-9a-f]*\)"/\1/p') \
+    || fail "GitHub has no fingerprint for this download, so it can't be checked. Try again later."
 VERSION=${NAME#NetControl-v}; VERSION=${VERSION%-"$RID".tar.gz}
 
 # Runs a build as the service's own user, only to ask its version.
@@ -53,7 +58,7 @@ fi
 
 echo "Updating ${CURRENT:-unknown version} -> $VERSION"
 get "$REPO/releases/download/v$VERSION/$NAME" "$WORK/$NAME" || fail "The download failed. Try again."
-(cd "$WORK" && echo "$LINE" | sha256sum -c --quiet -) || fail "The download was damaged, so it wasn't installed. Try again."
+echo "$HASH  $WORK/$NAME" | sha256sum -c --quiet - || fail "The download was damaged, so it wasn't installed. Try again."
 
 mkdir "$WORK/new"
 tar -xzf "$WORK/$NAME" -C "$WORK/new" --no-same-owner ./NetControl || fail "The download doesn't contain the app."

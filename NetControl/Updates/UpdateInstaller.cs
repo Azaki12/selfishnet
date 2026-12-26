@@ -185,7 +185,7 @@ namespace NetControl.Updates
         private static void TryDelete(string path)
         {
             try { File.Delete(path); }
-            catch (Exception ex) { Console.WriteLine($"[UPDATE] Couldn't remove '{path}': {ex.Message}"); }
+            catch (Exception ex) { Console.WriteLine($"[UPDATE] Couldn't remove the downloaded file ({ex.GetType().Name})."); }
         }
 
         /// <summary>Called by the new version: waits for the old one to restore the network and exit.</summary>

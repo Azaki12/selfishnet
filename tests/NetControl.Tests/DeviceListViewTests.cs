@@ -122,11 +122,11 @@ namespace NetControl.Tests
             string dir = Path.Combine(Path.GetTempPath(), "nc-tests-" + Guid.NewGuid().ToString("N"));
             try
             {
-                Assert.False(new AppSettingsStore(dir).MonitorAllDevices);
-                new AppSettingsStore(dir).MonitorAllDevices = true;
-                Assert.True(new AppSettingsStore(dir).MonitorAllDevices);
+                Assert.False(new AppSettingsStore(new PrivateStore(dir, "test")).MonitorAllDevices);
+                new AppSettingsStore(new PrivateStore(dir, "test")).MonitorAllDevices = true;
+                Assert.True(new AppSettingsStore(new PrivateStore(dir, "test")).MonitorAllDevices);
 
-                string raw = Encoding.UTF8.GetString(File.ReadAllBytes(Path.Combine(dir, "app.dat")));
+                string raw = Encoding.UTF8.GetString(Directory.GetFiles(dir).SelectMany(File.ReadAllBytes).ToArray());
                 Assert.DoesNotContain("MonitorAll", raw);
             }
             finally { Directory.Delete(dir, true); }

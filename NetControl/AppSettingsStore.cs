@@ -1,11 +1,10 @@
 using System;
-using System.IO;
 using System.Text.Json;
 
 namespace NetControl
 {
     /// <summary>
-    /// App-wide options that survive a restart, stored encrypted next to the device settings.
+    /// App-wide options that survive a restart, kept in the <see cref="PrivateStore"/>.
     /// Like <see cref="DeviceSettingsStore"/>, a missing or damaged file never stops the app.
     /// </summary>
     public class AppSettingsStore
@@ -16,22 +15,22 @@ namespace NetControl
             public bool CheckForUpdates { get; set; } = true;
         }
 
-        private readonly string _path;
-        private readonly string _keyPath;
-        private Options _options = new();
+        internal const string Label = "options";
 
-        public AppSettingsStore(string dataDir)
+        private readonly PrivateStore _store;
+        private readonly Options _options = new();
+
+        public AppSettingsStore(PrivateStore store)
         {
-            _path = Path.Combine(dataDir, "app.dat");
-            _keyPath = Path.Combine(dataDir, "devices.key");
+            _store = store;
             try
             {
-                string json = SecureFile.ReadAllText(_path, _keyPath, out bool plaintext);
-                if (json != null && !plaintext) _options = JsonSerializer.Deserialize<Options>(json) ?? new Options();
+                string json = store.Read(Label);
+                if (json != null) _options = JsonSerializer.Deserialize<Options>(json) ?? new Options();
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[SETTINGS] Failed to load '{_path}': {ex.Message}");
+                Console.WriteLine($"[SETTINGS] Couldn't read the saved data ({ex.GetType().Name}).");
             }
         }
 
@@ -63,11 +62,11 @@ namespace NetControl
         {
             try
             {
-                SecureFile.WriteAllText(_path, _keyPath, JsonSerializer.Serialize(_options));
+                _store.Write(Label, JsonSerializer.Serialize(_options));
             }
             catch (Exception ex)
             {
-                Console.WriteLine($"[SETTINGS] Failed to save '{_path}': {ex.Message}");
+                Console.WriteLine($"[SETTINGS] Couldn't write the saved data ({ex.GetType().Name}).");
             }
         }
     }

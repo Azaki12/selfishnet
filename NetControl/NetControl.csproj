@@ -34,6 +34,7 @@
 
   <ItemGroup>
     <AvaloniaResource Include="Assets\**" />
+    <InternalsVisibleTo Include="NetControl.Tests" />
   </ItemGroup>
 
   <ItemGroup>
